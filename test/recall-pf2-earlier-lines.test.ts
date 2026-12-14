@@ -1,0 +1,167 @@
+/**
+ * PF2 (2026-12-14): EARLIER LINES KEEP WHAT THEY WERE — through the MCP
+ * `recall` door (facts), on temp stores.
+ *
+ *   1. A matched memory folded more than one hop (A→B→C, A matched) shows in
+ *      its head's earlier list; it used to vanish (`foldEarlier` deleted it
+ *      and the head listed only its direct predecessors).
+ *   2. An earlier line carries the older memory's status and its own date —
+ *      happened, or due, including a due date a settle spent or a `done`
+ *      revision moved off — cut at 100 characters, not 60.
+ *   3. A status-differing pair reads for what it is: `plan: …, done <date>`,
+ *      `asked: …, answered <date>`; never `earlier … changed`.
+ *
+ * Hermetic: every test makes its own temp store and removes it.
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { McpServer } from "../src/adapters/mcp/index.js";
+import { settle } from "../src/core/reconsolidation.js";
+import { Counterpart } from "../src/core/counterpart.js";
+import { findable } from "./store-fixture.js";
+
+const ZONE = "America/Los_Angeles";
+/** 2026-10-03, 15:00 local. */
+const NOW = Date.parse("2026-10-03T22:00:00Z");
+const SESSION = "aaaaaaaa-1111-2222-3333-444444444444";
+
+let dir: string;
+const open: Counterpart[] = [];
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "counterparts-pf2-"));
+});
+
+afterEach(() => {
+  for (const c of open.splice(0)) {
+    try {
+      c.close();
+    } catch {
+      /* already closed */
+    }
+  }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function brain(): Counterpart {
+  const c = Counterpart.open({ dir: join(dir, "store"), now: () => NOW, timeZone: ZONE });
+  findable(c.store);
+  // The calendar today a session boundary keeps: a dated plan's hold is read against it.
+  c.store.setMeta("lastActiveDate", "2026-10-03");
+  open.push(c);
+  for (const body of [
+    "Ran the morning loop around the reservoir before breakfast.",
+    "Prefers dense espresso over filter coffee at home.",
+    "The garage door opener needs a new battery soon.",
+    "The neighbour's cat sits on the fence every evening.",
+  ])
+    c.store.put({ type: "memory", kind: "fact", body });
+  return c;
+}
+
+function server(c: Counterpart): McpServer {
+  return new McpServer({ counterpart: c, session: SESSION, scope: "/scope/one", registryDir: join(dir, "store"), now: () => NOW });
+}
+
+async function recall(c: Counterpart, question: string): Promise<string> {
+  const r = await server(c).call("recall", { question, mode: "facts" });
+  return String(r.structuredContent["answer"]);
+}
+
+async function remember(c: Counterpart, args: Record<string, unknown>): Promise<string> {
+  const r = await server(c).call("remember", args);
+  const id = r.structuredContent["id"];
+  expect(typeof id).toBe("string");
+  return String(id);
+}
+
+/** The lines under a numbered result, up to the next result or a blank line. */
+function block(answer: string, id: string): string[] {
+  const lines = answer.split("\n");
+  const at = lines.findIndex((l) => /^\d+\. /.test(l) && l.includes(id));
+  expect(at).toBeGreaterThanOrEqual(0);
+  const end = lines.findIndex((l, i) => i > at && (l === "" || /^\d+\. /.test(l)));
+  return lines.slice(at, end === -1 ? undefined : end);
+}
+
+describe("part 1: a memory folded more than one hop still shows", () => {
+  test("A→B→C, only A matched: A is on C's earlier list, first", async () => {
+    const c = brain();
+    const a = c.store.put({ type: "memory", kind: "fact", title: "Deposit zqvendor 1200 by June 5", body: "The zqvendor deposit is $1,200, due by June 5." });
+    const b = c.store.put({ type: "memory", kind: "fact", title: "Deposit moved", body: "The deposit moved to the following week." });
+    const head = c.store.put({ type: "memory", kind: "fact", title: "Deposit settled", body: "The deposit was folded into the final invoice." });
+    expect(settle(c.store, { holds: b, over: a, how: "changed", why: "moved", actor: "session" }).ok).toBe(true);
+    expect(settle(c.store, { holds: head, over: b, how: "changed", why: "folded", actor: "session" }).ok).toBe(true);
+    const answer = await recall(c, "zqvendor");
+    const lines = block(answer, head);
+    expect(lines[0]).toContain(head);
+    const earlier = lines.filter((l) => / · mem_/.test(l) && !/^\d+\. /.test(l));
+    // A, the one that matched, first; then B, the head's own direct predecessor.
+    expect(earlier[0]).toContain(a);
+    expect(earlier[0]).toContain("Deposit zqvendor 1200 by June 5");
+    expect(earlier.some((l) => l.includes(b))).toBe(true);
+    expect(answer).not.toMatch(new RegExp(`^\\d+\\. .*${a}`, "m"));
+  });
+});
+
+describe("part 2: an earlier line keeps its own status and date, cut at 100", () => {
+  test("a same-status pair: earlier, with its status, its happened date, and words past 60", async () => {
+    const c = brain();
+    const longTitle = "The zqboiler service visit with the technician from the gas company, booked for the old flat";
+    const old = c.store.put({ type: "memory", kind: "fact", title: longTitle, body: "zqboiler serviced.", status: "done", occurredOn: "2026-08-14" });
+    const now = c.store.put({ type: "memory", kind: "fact", title: "Boiler serviced again", body: "The boiler was serviced again, new valve.", status: "done", occurredOn: "2026-09-20" });
+    expect(settle(c.store, { holds: now, over: old, how: "changed", why: "newer visit", actor: "session" }).ok).toBe(true);
+    const answer = await recall(c, "zqboiler");
+    const line = block(answer, now).find((l) => l.includes(old)) ?? "";
+    expect(line.trimStart().startsWith("earlier: ")).toBe(true);
+    expect(line).toContain(longTitle.slice(0, 85));
+    expect(line).toContain("done");
+    expect(line).toContain("happened 08-14");
+    expect(line).toContain("changed 10-03");
+  });
+
+  test("a plan's due date, spent by a settle, is on the plan's line", async () => {
+    const c = brain();
+    const plan = await remember(c, { title: "Goal: zqdraft by 10-15", text: "Finish the zqdraft of the grant by October 15.", status: "planned", eventDate: "2026-10-15" });
+    const done = c.store.put({ type: "memory", kind: "fact", title: "Draft finished", body: "The grant draft is finished, two weeks early.", status: "done", occurredOn: "2026-10-01" });
+    const out = settle(c.store, { holds: done, over: plan, how: "changed", why: "done early", actor: "session" });
+    expect(out.ok).toBe(true);
+    // The settle spent the date: it is off the plan now, kept in its version.
+    expect(c.store.row(plan)?.event_date ?? null).toBeNull();
+    const answer = await recall(c, "zqdraft");
+    const line = block(answer, done).find((l) => l.includes(plan)) ?? "";
+    expect(line).toContain("due 10-15");
+    expect(line.trimStart().startsWith("plan: ")).toBe(true);
+    expect(line).toContain("done 10-01");
+    expect(line).not.toContain("changed");
+  });
+
+  test("a plan's due date, moved off by a `done` revision, is on the plan's line", async () => {
+    const c = brain();
+    const plan = await remember(c, { title: "Goal: zqessay by 10-20", text: "Send the zqessay to the editor by October 20.", status: "planned", eventDate: "2026-10-20" });
+    const done = await remember(c, { title: "Essay sent", text: "Sent the essay to the editor today.", status: "done", occurredOn: "2026-10-02", updates: plan });
+    expect(c.store.row(plan)?.event_date ?? null).toBeNull();
+    const answer = await recall(c, "zqessay");
+    const line = block(answer, done).find((l) => l.includes(plan)) ?? "";
+    expect(line).toContain("due 10-20");
+    expect(line.trimStart().startsWith("plan: ")).toBe(true);
+    expect(line).toContain("done 10-02");
+  });
+});
+
+describe("part 3: a status-differing pair reads for what it is", () => {
+  test("asked → done: `asked: …, answered <date>`", async () => {
+    const c = brain();
+    const asked = await remember(c, { title: "Craig asked about the zqlease renewal terms", text: "Craig asked whether the zqlease renews at the same rent.", status: "asked" });
+    const answered = await remember(c, { title: "Lease renews at same rent", text: "Told Craig the lease renews at the same rent.", status: "done", updates: asked });
+    const answer = await recall(c, "zqlease");
+    const line = block(answer, answered).find((l) => l.includes(asked)) ?? "";
+    expect(line.trimStart().startsWith("asked: ")).toBe(true);
+    expect(line).toContain("answered 10-03");
+    expect(line).not.toContain("earlier");
+    expect(line).not.toContain("changed");
+  });
+});
