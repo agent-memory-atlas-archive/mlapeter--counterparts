@@ -168,4 +168,17 @@ describe("part 3: a status-differing pair reads for what it is", () => {
     expect(line).not.toContain("earlier");
     expect(line).not.toContain("changed");
   });
+
+  test("planned → planned (a reschedule) stays `earlier … changed`, with its status and due date", async () => {
+    const c = brain();
+    const old = c.store.put({ type: "memory", kind: "fact", title: "zqdentist on 10-20", body: "The zqdentist appointment is on October 20.", status: "planned", eventDate: "2026-10-20" });
+    const now = c.store.put({ type: "memory", kind: "fact", title: "Dentist moved", body: "The dentist appointment moved to the end of the month.", status: "planned" });
+    expect(settle(c.store, { holds: now, over: old, how: "changed", why: "rescheduled", actor: "owner" }).ok).toBe(true);
+    const answer = await recall(c, "zqdentist");
+    const line = block(answer, now).find((l) => l.includes(old)) ?? "";
+    expect(line.trimStart().startsWith("earlier: ")).toBe(true);
+    expect(line).toContain("planned");
+    expect(line).toContain("due 10-20");
+    expect(line).toContain("changed 10-03");
+  });
 });
