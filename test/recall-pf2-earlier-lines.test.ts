@@ -88,22 +88,25 @@ function block(answer: string, id: string): string[] {
 }
 
 describe("part 1: a memory folded more than one hop still shows", () => {
-  test("A→B→C, only A matched: A is on C's earlier list, first", async () => {
+  test("A→B→C→D (three hops), A and B matched: both on D's earlier list, best match first; neither a row", async () => {
     const c = brain();
-    const a = c.store.put({ type: "memory", kind: "fact", title: "Deposit zqvendor 1200 by June 5", body: "The zqvendor deposit is $1,200, due by June 5." });
-    const b = c.store.put({ type: "memory", kind: "fact", title: "Deposit moved", body: "The deposit moved to the following week." });
-    const head = c.store.put({ type: "memory", kind: "fact", title: "Deposit settled", body: "The deposit was folded into the final invoice." });
+    const a = c.store.put({ type: "memory", kind: "fact", title: "Deposit zqvendor zqinvoice 1200 by June 5", body: "The zqvendor deposit is $1,200 on the zqinvoice, due by June 5." });
+    const b = c.store.put({ type: "memory", kind: "fact", title: "zqvendor deposit moved", body: "The deposit moved to the following week." });
+    const mid = c.store.put({ type: "memory", kind: "fact", title: "Deposit split", body: "The deposit was split into two payments." });
+    const head = c.store.put({ type: "memory", kind: "fact", title: "Deposit settled", body: "The deposit was folded into the final bill." });
     expect(settle(c.store, { holds: b, over: a, how: "changed", why: "moved", actor: "session" }).ok).toBe(true);
-    expect(settle(c.store, { holds: head, over: b, how: "changed", why: "folded", actor: "session" }).ok).toBe(true);
-    const answer = await recall(c, "zqvendor");
+    expect(settle(c.store, { holds: mid, over: b, how: "changed", why: "split", actor: "session" }).ok).toBe(true);
+    expect(settle(c.store, { holds: head, over: mid, how: "changed", why: "folded", actor: "session" }).ok).toBe(true);
+    const answer = await recall(c, "zqvendor zqinvoice");
     const lines = block(answer, head);
     expect(lines[0]).toContain(head);
     const earlier = lines.filter((l) => / · mem_/.test(l) && !/^\d+\. /.test(l));
-    // A, the one that matched, first; then B, the head's own direct predecessor.
+    // A matched best (both words), then B (one word): both deep, both shown, in that order.
     expect(earlier[0]).toContain(a);
-    expect(earlier[0]).toContain("Deposit zqvendor 1200 by June 5");
-    expect(earlier.some((l) => l.includes(b))).toBe(true);
-    expect(answer).not.toMatch(new RegExp(`^\\d+\\. .*${a}`, "m"));
+    expect(earlier[0]).toContain("Deposit zqvendor zqinvoice 1200 by June 5");
+    expect(earlier[1]).toContain(b);
+    expect(answer).toContain("+1 more earlier");
+    for (const id of [a, b, mid]) expect(answer).not.toMatch(new RegExp(`^\\d+\\. .*${id}`, "m"));
   });
 });
 

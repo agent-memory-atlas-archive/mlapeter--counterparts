@@ -2012,7 +2012,8 @@ function factItem(
     const listed = new Set(earlier.map((e) => e.id).filter((id): id is string => id !== undefined));
     for (const id of c.foldedEarlier.keys()) {
       if (id === c.id || listed.has(id)) continue;
-      const p = pairs.find((x) => x.state === "settled" && x.how === "changed" && x.over === id && x.holds !== null);
+      // The pair the chain walked: as `nowOf` reads them, the last settled `changed` pair over it.
+      const p = [...pairs].reverse().find((x) => x.state === "settled" && x.how === "changed" && x.over === id && x.holds !== null);
       const e = p === undefined ? null : pairLine(p, id);
       if (e === null) continue;
       earlier.push(e);
