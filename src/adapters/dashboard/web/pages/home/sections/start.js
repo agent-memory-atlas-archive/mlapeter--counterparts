@@ -45,7 +45,7 @@ export function startWords({ ai, hello, count, setup, first }) {
     ? { label: "Connect your AI", href: "/account" }
     : OPEN[ai] ? { label: "Open " + name, href: OPEN[ai] } : null;
   // "Again" only for someone who was connected before: memories moved in (MV1) are no sign of that.
-  const line = !connected ? (n > 0 && first !== true ? "Connect it again to keep going." : "Connect it to your AI to start.") : null;
+  const line = !connected ? (n > 0 ? (first === true ? "Connect it to keep going." : "Connect it again to keep going.") : "Connect it to your AI to start.") : null;
   // No button, no hint (WARM3b): "try asking…" goes with "Open Claude", and never hangs alone (an AI we don't
   // know, or no tag at all).
   const hint = !connected || button === null ? null : n > 0 ? "Try asking: “What do you remember about me?”" : "Say hi, and tell it something about you.";
@@ -133,14 +133,15 @@ export function paint({ count, newest }) {
    the second on, and "new today" only when not every memory is new today (the top's count said it). No cards, no
    row. Data: `/api/overview`'s `hero` (`day`, `newToday`, `memories`).
 
-   THE DAY (MV1, 12-14) is the lived day as is (`Store#livedDay`): days of use, 1 on the first, the same number the
+   THE DAY (MV1, 12-14) is the lived day as is (`Store#livedDay`): days of use (0 until the first boundary moves the
+   clock, which makes the first day 1), the same number the
    wake ("day 29") and the self page ("Day 29 · Who I am") say. It was shown plus one, on a belief that the first
    day is 0, so Home ran a day ahead of both. Days of use, not calendar days: a week away doesn't count, and a
    memory moved in keeps the count it had. `newToday` counts only memories written today on the calendar (`today.ts#writtenToday`). */
 export const statsMarkup = `
     <section class="warm-stats" id="warm-stats" aria-label="In numbers" hidden></section>`;
 
-/** The cards to show, as [big, small] pairs. DOM-free, for the tests. `day` is 1 on the first day of use. */
+/** The cards to show, as [big, small] pairs. DOM-free, for the tests. `day` is the lived day (days of use). */
 export function statCards(hero) {
   const out = [];
   if (hero.day >= 2) out.push(["Day " + hero.day.toLocaleString("en-US"), "of use, since your first conversation"]);

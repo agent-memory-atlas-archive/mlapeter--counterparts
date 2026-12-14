@@ -54,8 +54,8 @@ export interface Hero {
   readonly newToday: number;
   /** The starter memories (S1), counted apart from `memories`. */
   readonly starter: number;
-  /** The lived day (`Store#livedDay`: 1 on the first day of use, 0 before any): the day the wake, the self page and
-   *  the hosted home's "Day N" card all say (MV1), as is. */
+  /** The lived day (`Store#livedDay`: days of use; 0 until the first boundary advances the clock, which makes the
+   *  first day 1): the day the wake, the self page and the hosted home's "Day N" card all say (MV1), as is. */
   readonly day: number;
 }
 

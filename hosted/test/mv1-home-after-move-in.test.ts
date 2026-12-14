@@ -40,7 +40,7 @@ const start = (await import(new URL("../../src/adapters/dashboard/web/pages/home
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
 const CLAUDE_AI_DOC = { client_id: CLAUDE_AI_ID, client_name: "Claude", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] };
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** The local days of use: three dates, a day apart, ending about five weeks before now. */
+/** The local days of use: three dates, a day apart, ending about five weeks before now, each at midday UTC. */
 const DAYS_OF_USE = 3;
 const PER_DAY = 2;
 
@@ -65,17 +65,19 @@ afterEach(async () => {
  * memories are written. Its starter notes are planted and one card (the self subject) is made, as a real store has.
  * Then `export --move-up`'s file. Returns what the local store says of itself.
  */
-async function usedLocally(): Promise<{ file: string; livedDay: number; written: number }> {
+async function usedLocally(): Promise<{ file: string; livedDay: number; written: number; exported: number }> {
   const dir = join(tmp.root, "local", "store");
-  let now = Date.now() - 37 * DAY_MS;
+  // Midday UTC (morning in Denver), so instants a day apart never share a local date across a clock change.
+  const midday = Math.floor(Date.now() / DAY_MS) * DAY_MS + 18 * 60 * 60 * 1000;
+  let now = midday - 37 * DAY_MS;
   const server = openServer({ dir, host: "claude-code", env: {}, timeZone: "America/Denver", storeNow: () => now, now: () => now, scopesFile: join(tmp.root, "local", "scopes.json"), lifecycle: { spawner: (_p: SpawnPlan) => ({ pid: 4242 }) }, manifestVersion: () => null });
   let livedDay = 0;
   try {
     for (let d = 0; d < DAYS_OF_USE; d++) {
-      now = Date.now() - (37 - d) * DAY_MS;
+      now = midday - (37 - d) * DAY_MS;
       await server.counterpart.sessionEnd();
       for (let i = 0; i < PER_DAY; i++) {
-        const out = await server.call("remember", { session: `s${String(d)}`, text: `Day ${String(d)}, note ${String(i)}: the drive-in's projector bulb number ${String(d * 10 + i)} was swapped.` });
+        const out = await server.call("remember", { session: `s${String(d)}`, text: `Day ${String(d)}, note ${String(i)}: the bakery's oven timer number ${String(d * 10 + i)} was replaced.` });
         assert.equal((out.structuredContent as Record<string, unknown>)["stored"], true, JSON.stringify(out.structuredContent));
       }
     }
@@ -89,7 +91,7 @@ async function usedLocally(): Promise<{ file: string; livedDay: number; written:
   try {
     const r = await moveUpExport(store, { file: join(tmp.root, "local", "up", "mine"), version: "0.0.1" });
     assert.equal(r.reason, "");
-    return { file: r.file, livedDay, written: DAYS_OF_USE * PER_DAY };
+    return { file: r.file, livedDay, written: DAYS_OF_USE * PER_DAY, exported: r.memories };
   } finally {
     store.close();
   }
@@ -100,11 +102,11 @@ interface MovedIn {
   me: Browser;
   personId: string;
   words: string;
-  local: { livedDay: number; written: number };
+  local: { livedDay: number; written: number; exported: number };
 }
 
 /** Signed up (nothing connected), then the move-in through the account page, as Reel's was. */
-async function movedIn(email = "wren@example.com"): Promise<MovedIn> {
+async function movedIn(email = "baker@example.com"): Promise<MovedIn> {
   const local = await usedLocally();
   const r = await rig(tmp.root, { moveIn: true });
   closers.push(() => r.close());
@@ -155,21 +157,30 @@ describe("MV1: the hosted home after a move-in, through the real door", () => {
     assert.equal(h.meta("counterparts-connect"), "first");
     const w = wordsOf(h);
     assert.ok(h.hero.memories > 0);
-    assert.equal(w.line, "Connect it to your AI to start.");
+    assert.equal(w.line, "Connect it to keep going.");
     assert.deepEqual(w.button, { label: "Connect your AI", href: "/account" });
     // /account says the same: the setup steps, with no connection rows to mend.
     const account = await (await m.me.go("/account")).text();
     assert.match(account, /<h1>Connect your AI<\/h1>/);
     assert.doesNotMatch(account, /connect again/);
 
-    // Someone who WAS connected (a tool call came, every grant since gone) still reads "again".
-    assert.equal(neverConnectedOf({ lastSeenOn: () => "2026-12-01" }, m.personId, []), false);
-    assert.equal(start.startWords({ ai: "none", hello: false, count: 5, first: false }).line, "Connect it again to keep going.");
     // Connected now: the tag goes, the button is the AI's.
-    await connect(m.r, { browser: m.me, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
+    const c = await connect(m.r, { browser: m.me, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
     const after = await home(m.me);
     assert.equal(after.meta("counterparts-ai"), "claude");
     assert.equal(after.meta("counterparts-connect"), null);
+    // Used (a tool call), then disconnected from the account page: no row is left, and the line is "again".
+    await tool(`${m.r.origin}/mcp`, "wake", {}, bearer(c.access));
+    const settings = await (await m.me.go("/account")).text();
+    const id = /action="\/account\/disconnect"><input type="hidden" name="csrf" value="([^"]+)"><input type="hidden" name="id" value="([^"]+)">/.exec(settings);
+    assert.ok(id !== null, "a Disconnect form");
+    const gone = await m.me.go("/account/disconnect", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: m.r.origin }, body: new URLSearchParams({ csrf: id[1]!, id: id[2]! }).toString(), redirect: "manual" });
+    assert.ok(gone.status < 400, String(gone.status));
+    const back = await home(m.me);
+    assert.equal(back.meta("counterparts-ai"), "none");
+    assert.equal(back.meta("counterparts-connect"), null);
+    assert.equal(wordsOf(back).line, "Connect it again to keep going.");
+    assert.equal(neverConnectedOf(m.r.app.accounts, m.personId, []), false);
   });
 
   test("2. one day count: Home's day card says the day the self page and the moved store say", async () => {
@@ -194,7 +205,7 @@ describe("MV1: the hosted home after a move-in, through the real door", () => {
     const c = await connect(m.r, { browser: m.me, clientId: CLAUDE_AI_ID, signIn: async () => assert.fail("already signed in") });
     const url = `${m.r.origin}/mcp`;
     const session = String((await tool(url, "wake", {}, bearer(c.access)))["session"]);
-    const out = await tool(url, "remember", { session, text: "Wren booked the January projector service for the 9th." }, bearer(c.access));
+    const out = await tool(url, "remember", { session, text: "The January oven service is booked for the 9th." }, bearer(c.access));
     assert.equal(out["stored"], true, JSON.stringify(out));
     const later = await home(m.me);
     assert.equal(later.hero.newToday, 1);
@@ -208,6 +219,8 @@ describe("MV1: the hosted home after a move-in, through the real door", () => {
     assert.equal(h.hero.memories, m.local.written + 1);
     assert.ok(h.hero.starter > 0);
     assert.match(m.words, new RegExp(`^Your memory is online: ${String(h.hero.memories)} memories moved in\\.`));
+    // And the local export said the same number before the upload.
+    assert.equal(m.local.exported, h.hero.memories);
     assert.equal(wordsOf(h).heading, `Your AI remembers ${String(h.hero.memories)} things about you`);
   });
 });
