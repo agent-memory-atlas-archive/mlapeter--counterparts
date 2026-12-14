@@ -33,6 +33,7 @@ import type { Revealed } from "../reveal.js";
 import type { MemoryRow } from "../../../../core/store/index.js";
 import { isChapterMemory } from "./memory-words.js";
 import { isTold } from "../../../../core/told.js";
+import { localDate } from "../../../../core/time.js";
 import { fencedFolder, fencedMemory, folderWords } from "./fence.js";
 
 /** At most this many lines, the "and N more" line included. */
@@ -80,14 +81,20 @@ export function isWritten(row: MemoryRow | undefined, id: string, denied: Readon
 }
 
 /**
- * IS THE LIVED DAY TODAY'S? (MV1, 2026-12-14). The lived day (`Store#livedDay`) moves only when the store is used on
- * a new date (`advanceClock`, with the store's own `today()` at a boundary), so on a day nothing has run yet it is
- * still the last day of use, maybe weeks back: a memory moved in (UP1), or a store opened after a break. Its
- * memories are not "new today". True only when the store's last active date is its calendar today, in its zone.
+ * NEW TODAY IS WRITTEN TODAY, ON THE CALENDAR TOO (MV1, 2026-12-14): a written memory (`isWritten`) born on the
+ * current lived day, as before, AND whose own write instant (`created_at`) falls on the store's today, in its zone.
+ * The lived day (`Store#livedDay`) moves only when a boundary advances the clock, so on a day nothing has run yet it
+ * is still the last day of use, maybe weeks back: a memory moved in from a computer (UP1) said "5 new today" for
+ * the five it wrote on its last day there. A moved-in row keeps its own instant, so it is never today's.
  */
-export function livedToday(store: Pick<DashboardSource["store"], "getMeta" | "today">): boolean {
-  const last = store.getMeta("lastActiveDate") ?? "";
-  return last !== "" && last === store.today();
+export function writtenToday(store: Pick<DashboardSource["store"], "today" | "zone">, row: MemoryRow, today: string = store.today()): boolean {
+  return typeof row.created_at === "number" && localDate(row.created_at, store.zone()) === today;
+}
+
+/** How many of the lived day's written memories were written today (`writtenToday`). */
+export function newTodayIn(store: Pick<DashboardSource["store"], "today" | "zone">, written: WrittenByDay, day: number): number {
+  const today = store.today();
+  return (written.get(day) ?? []).filter((m) => writtenToday(store, m.row, today)).length;
 }
 
 /**
@@ -327,6 +334,6 @@ export function todayView(src: DashboardSource): TodayView {
     label: day === today ? "Today" : day === today - 1 ? "Yesterday" : `Day ${day}`,
     fallback: day !== today,
     lines,
-    newToday: livedToday(store) ? (written.get(today) ?? []).length : 0,
+    newToday: newTodayIn(store, written, today),
   };
 }

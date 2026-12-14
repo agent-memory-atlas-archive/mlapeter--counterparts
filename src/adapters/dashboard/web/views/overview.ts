@@ -22,7 +22,7 @@ import type { BarRow, ChapterRow, ContestedRow } from "./rows.js";
 import { LOG_CEILING, absenceFor, census, countMap } from "./shared.js";
 import { selfMap } from "./self-map.js";
 import type { SelfMap } from "./self-map.js";
-import { NEWEST_LINES, addWritten, homeTally, isWritten, livedToday, newestWritten, todayView } from "./today.js";
+import { NEWEST_LINES, addWritten, homeTally, isWritten, newTodayIn, newestWritten, todayView } from "./today.js";
 import type { TodayView, WrittenByDay } from "./today.js";
 import { starterNotes } from "../../../../core/told.js";
 
@@ -355,8 +355,9 @@ export function homeView(src: DashboardSource): HomeView {
     if (isWritten(row, id, denied)) addWritten(written, row, id);
   }
   const memories = counted.length;
-  // Only when the lived day is today's (`livedToday`): a moved-in or rested store's last day is not today.
-  const newToday = livedToday(store) ? (written.get(day) ?? []).length : 0;
+  // Born on the lived day AND written today on the calendar (`today.ts#writtenToday`): a moved-in or rested
+  // store's last day of use is not today.
+  const newToday = newTodayIn(store, written, day);
   return {
     hero: {
       headline: heroHeadline({ day, lived: !(day === 0 && memories === 0), owner: ownerName(src), memories, newToday, starter }),

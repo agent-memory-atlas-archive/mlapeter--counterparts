@@ -136,7 +136,7 @@ export function paint({ count, newest }) {
    THE DAY (MV1, 12-14) is the lived day as is (`Store#livedDay`): days of use, 1 on the first, the same number the
    wake ("day 29") and the self page ("Day 29 · Who I am") say. It was shown plus one, on a belief that the first
    day is 0, so Home ran a day ahead of both. Days of use, not calendar days: a week away doesn't count, and a
-   memory moved in keeps the count it had. `newToday` is 0 unless the store was used today (`today.ts#livedToday`). */
+   memory moved in keeps the count it had. `newToday` counts only memories written today on the calendar (`today.ts#writtenToday`). */
 export const statsMarkup = `
     <section class="warm-stats" id="warm-stats" aria-label="In numbers" hidden></section>`;
 
