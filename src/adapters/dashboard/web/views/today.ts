@@ -79,6 +79,37 @@ export function isWritten(row: MemoryRow | undefined, id: string, denied: Readon
   return row !== undefined && !denied.has(id) && row.type === "memory" && !isJournal(row) && !isChapterMemory(row) && !isTold(row);
 }
 
+/**
+ * IS THE LIVED DAY TODAY'S? (MV1, 2026-12-14). The lived day (`Store#livedDay`) moves only when the store is used on
+ * a new date (`advanceClock`, with the store's own `today()` at a boundary), so on a day nothing has run yet it is
+ * still the last day of use, maybe weeks back: a memory moved in (UP1), or a store opened after a break. Its
+ * memories are not "new today". True only when the store's last active date is its calendar today, in its zone.
+ */
+export function livedToday(store: Pick<DashboardSource["store"], "getMeta" | "today">): boolean {
+  const last = store.getMeta("lastActiveDate") ?? "";
+  return last !== "" && last === store.today();
+}
+
+/**
+ * THE HOME'S COUNT, ROW BY ROW (MV1): what `overview.ts#homeView` counts as a memory ("Claude remembers N things"),
+ * by census's rules: a memory on a hold is left out, the journal is not a memory, and a starter note is counted
+ * apart (S1). People, project and topic cards are counted, as the Memories page's count is. One rule for the home
+ * and for the move-in's "N memories moved in" (`hosted/src/move-in.ts`), so the two numbers are the same.
+ */
+export function homeTally(row: MemoryRow | undefined, id: string, told: ReadonlySet<string>, denied: ReadonlySet<string>): "counted" | "starter" | null {
+  if (denied.has(id) || row === undefined || isJournal(row)) return null;
+  return told.has(id) ? "starter" : "counted";
+}
+
+/** How many memories the home counts (`homeTally`), over a store's live rows. */
+export function homeCount(store: Pick<DashboardSource["store"], "list" | "row" | "toldIds" | "deniedIds">): number {
+  const told = new Set(store.toldIds());
+  const denied = new Set(store.deniedIds());
+  let n = 0;
+  for (const id of store.list({ archived: false })) if (homeTally(store.row(id), id, told, denied) === "counted") n += 1;
+  return n;
+}
+
 /** Memories written by lived day, from a day on (`isWritten`). */
 export type WrittenByDay = Map<number, { id: string; at: number; row: MemoryRow }[]>;
 
@@ -296,6 +327,6 @@ export function todayView(src: DashboardSource): TodayView {
     label: day === today ? "Today" : day === today - 1 ? "Yesterday" : `Day ${day}`,
     fallback: day !== today,
     lines,
-    newToday: (written.get(today) ?? []).length,
+    newToday: livedToday(store) ? (written.get(today) ?? []).length : 0,
   };
 }

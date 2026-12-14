@@ -766,6 +766,17 @@ export function unfinishedSetupOf(accounts: Pick<Accounts, "person" | "lastSeenO
   return unfinishedSetup(connections, accounts.lastSeenOn(personId));
 }
 
+/**
+ * MV1 (12-14): nothing was ever connected here, as far as we can tell: no connection at all (live or signed out) and
+ * no tool call ever (`last_seen_on`, FIN1's fact). A memory moved in from a computer (UP1) holds memories with no AI
+ * ever connected, so the count alone can't say "connect it again". "Again" needs evidence; with none (someone made
+ * before `LAST_SEEN_SINCE` whose every connection went, too), it's the first connect, which the /account steps fit
+ * either way. A disconnect deletes its grant, so a returning person's evidence is their `last_seen_on`.
+ */
+export function neverConnectedOf(accounts: Pick<Accounts, "lastSeenOn">, personId: string, connections: readonly ConnectionView[]): boolean {
+  return connections.length === 0 && accounts.lastSeenOn(personId) === null;
+}
+
 /** ACC1: live first, then the most recently used (never used last), then the newest. */
 export function sortConnections(connections: readonly ConnectionView[]): ConnectionView[] {
   return [...connections].sort((a, b) => Number(b.active) - Number(a.active) || (b.lastUsedAt ?? -1) - (a.lastUsedAt ?? -1) || b.createdAt - a.createdAt);

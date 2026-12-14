@@ -57,6 +57,7 @@ import { fileURLToPath } from "node:url";
 
 import { scriptArgs } from "../../src/adapters/runtime.js";
 import { STATIC_WEIGHTS_ENV } from "../../src/core/embed/static.js";
+import { homeCount } from "../../src/adapters/dashboard/web/views/today.js";
 import { openDb } from "../../src/core/store/db.js";
 import { DATABASE_FILE } from "../../src/core/store/index.js";
 import type { Accounts } from "./accounts.js";
@@ -522,7 +523,9 @@ export class MoveIn {
     // Opened once now, so the first call finds it open (its index was built in staging).
     let memories = staged.memories;
     try {
-      memories = await tenants.withTenant(storeId, this.tenantOf(personId), (t, server) => t.serial(async () => server.counterpart.store.countMemories({ type: "memory", archived: false })));
+      // The home's count (MV1, `today.ts#homeCount`): the number the home says next ("Claude remembers N things"),
+      // so the two agree. Starter notes apart, people and project cards in, the journal out.
+      memories = await tenants.withTenant(storeId, this.tenantOf(personId), (t, server) => t.serial(async () => homeCount(server.counterpart.store)));
     } catch {
       /* the next call opens it */
     }

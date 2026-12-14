@@ -7,6 +7,10 @@
    Which AI is the server's word (`<meta name="counterparts-ai">`, hosted/src/dashboard.ts#aiFor): its known client,
    never a label. No tag (the server couldn't read the connections) shows no button rather than a wrong one.
 
+   MV1 (12-14): `<meta name="counterparts-connect" content="first">` (hosted/src/dashboard.ts: nothing connected, and
+   nothing says anything ever was) makes the line under a count a first connect, not a reconnect: a memory moved in
+   from a computer (UP1) has memories before any AI was ever connected here.
+
    FIN1 (12-11): `<meta name="counterparts-setup" content="unfinished">` (hosted/src/dashboard.ts: an AI is connected and no
    tool call has come yet) adds one line above the block, "A few steps left to finish setup →", linking to /account, where
    the steps stay until the first call. No step count: it differs by AI.
@@ -27,8 +31,9 @@ const OPEN = { claude: "https://claude.ai/new", chatgpt: "https://chatgpt.com/",
  *   hello: the first-visit tag was there
  *   count: memories (starter notes not counted)
  *   setup: the setup tag said "unfinished" (only counts while connected)
+ *   first: the connect tag said "first" (nothing was ever connected here; only counts while nothing is)
  */
-export function startWords({ ai, hello, count, setup }) {
+export function startWords({ ai, hello, count, setup, first }) {
   const n = Math.max(0, Number(count) || 0);
   const connected = ai !== "none";
   const name = NAMES[ai] || "Your AI";
@@ -39,7 +44,8 @@ export function startWords({ ai, hello, count, setup }) {
   const button = !connected
     ? { label: "Connect your AI", href: "/account" }
     : OPEN[ai] ? { label: "Open " + name, href: OPEN[ai] } : null;
-  const line = !connected ? (n > 0 ? "Connect it again to keep going." : "Connect it to your AI to start.") : null;
+  // "Again" only for someone who was connected before: memories moved in (MV1) are no sign of that.
+  const line = !connected ? (n > 0 && first !== true ? "Connect it again to keep going." : "Connect it to your AI to start.") : null;
   // No button, no hint (WARM3b): "try asking…" goes with "Open Claude", and never hangs alone (an AI we don't
   // know, or no tag at all).
   const hint = !connected || button === null ? null : n > 0 ? "Try asking: “What do you remember about me?”" : "Say hi, and tell it something about you.";
@@ -87,7 +93,7 @@ export function mount() {
 /** Draw the block: `count` and `newest` from `/api/overview` (or 0 and none with no store yet). */
 export function paint({ count, newest }) {
   const ai = meta("counterparts-ai");
-  const w = startWords({ ai, hello: meta("counterparts-welcome") === "hello", count, setup: meta("counterparts-setup") === "unfinished" });
+  const w = startWords({ ai, hello: meta("counterparts-welcome") === "hello", count, setup: meta("counterparts-setup") === "unfinished", first: meta("counterparts-connect") === "first" });
   byId("ws-finish-link").textContent = w.finish ? w.finish.label : "";
   byId("ws-finish").hidden = !w.finish;
   text("ws-eyebrow", w.eyebrow);
@@ -125,14 +131,19 @@ export function paint({ count, newest }) {
 /* A few numbers as cards, the way the living-journal app's insights show its days and counts: a big number with one
    short line under it, under the top block. A card shows only when it says something the top doesn't: the day from
    the second on, and "new today" only when not every memory is new today (the top's count said it). No cards, no
-   row. Data: `/api/overview`'s `hero` (`day`, 0 on the first lived day; `newToday`; `memories`). */
+   row. Data: `/api/overview`'s `hero` (`day`, `newToday`, `memories`).
+
+   THE DAY (MV1, 12-14) is the lived day as is (`Store#livedDay`): days of use, 1 on the first, the same number the
+   wake ("day 29") and the self page ("Day 29 · Who I am") say. It was shown plus one, on a belief that the first
+   day is 0, so Home ran a day ahead of both. Days of use, not calendar days: a week away doesn't count, and a
+   memory moved in keeps the count it had. `newToday` is 0 unless the store was used today (`today.ts#livedToday`). */
 export const statsMarkup = `
     <section class="warm-stats" id="warm-stats" aria-label="In numbers" hidden></section>`;
 
-/** The cards to show, as [big, small] pairs. DOM-free, for the tests. `day` is 0 on the first lived day. */
+/** The cards to show, as [big, small] pairs. DOM-free, for the tests. `day` is 1 on the first day of use. */
 export function statCards(hero) {
   const out = [];
-  if (hero.day >= 1) out.push(["Day " + (hero.day + 1).toLocaleString("en-US"), "since your first conversation"]);
+  if (hero.day >= 2) out.push(["Day " + hero.day.toLocaleString("en-US"), "of use, since your first conversation"]);
   if (hero.newToday > 0 && hero.newToday < hero.memories) out.push([hero.newToday.toLocaleString("en-US") + " new today", "remembered since this morning"]);
   return out;
 }

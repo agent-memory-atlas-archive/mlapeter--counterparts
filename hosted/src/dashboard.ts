@@ -43,7 +43,7 @@ import { BRAIN_LIBRARY, HOSTED_HOST, json, servesView, staticReply, viewReply } 
 import type { Files, Reply } from "../../src/adapters/dashboard/web/respond.js";
 import { DATABASE_FILE } from "../../src/core/store/paths.js";
 import type { Accounts } from "./accounts.js";
-import { unfinishedSetupOf } from "./pages.js";
+import { neverConnectedOf, unfinishedSetupOf } from "./pages.js";
 import type { ConnectionView, Pages } from "./pages.js";
 import type { Route } from "./server.js";
 import { StoreLocked, StoreNeedsRestore, tenantDir } from "./tenants.js";
@@ -128,6 +128,8 @@ export const MAX_VIEWS_IN_FLIGHT = 2;
  * block, not a second line saying the same thing. Nothing of the person is in either tag.
  * FIN1 (12-11): while an AI is connected and no tool call has come (`pages.ts#unfinishedSetupOf`), a third tag,
  * `counterparts-setup` = `unfinished`, has the top block add one line linking to /account, where the steps are.
+ * MV1 (12-14): while nothing is connected and nothing ever was (`pages.ts#neverConnectedOf`), a fourth tag,
+ * `counterparts-connect` = `first`, has the line under a count ask for a first connect, not "again" (a move-in).
  */
 export type ConnectedAi = "none" | "claude" | "chatgpt" | "gemini" | "other";
 export const WELCOME_COOKIE = "cp_welcomed";
@@ -194,17 +196,19 @@ export function dashboardRoute(opts: DashboardRouteOptions): Route {
         const name = secure ? `__Host-${WELCOME_COOKIE}` : WELCOME_COOKIE;
         let ai: ConnectedAi | null = null;
         let unfinished = false;
+        let first = false;
         try {
           const live = await opts.connections(personId);
           ai = aiFor(live);
           unfinished = unfinishedSetupOf(accounts, personId, live) !== null;
+          first = ai === "none" && neverConnectedOf(accounts, personId, live);
         } catch {
           ai = null;
         }
         if (ai !== null) {
           const hello = helloFor(ai, parseCookies(req).has(name));
           // FIN1: connected and no tool call yet (pages.ts#unfinishedSetupOf): the page adds one line linking to /account.
-          const tags = `<meta name="counterparts-ai" content="${ai}">\n${hello ? `<meta name="counterparts-welcome" content="hello">\n` : ""}${unfinished ? `<meta name="counterparts-setup" content="unfinished">\n` : ""}`;
+          const tags = `<meta name="counterparts-ai" content="${ai}">\n${hello ? `<meta name="counterparts-welcome" content="hello">\n` : ""}${unfinished ? `<meta name="counterparts-setup" content="unfinished">\n` : ""}${first ? `<meta name="counterparts-connect" content="first">\n` : ""}`;
           const body = asset.body.replace("</head>", `${tags}</head>`);
           const headers: Record<string, string | string[]> = { ...asset.headers };
           if (hello) headers["Set-Cookie"] = cookie(name, "1", { secure, maxAgeS: WELCOME_MAX_AGE_S });
