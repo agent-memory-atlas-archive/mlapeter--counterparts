@@ -521,6 +521,7 @@ export class MoveIn {
     accounts.audit(personId, storeId, "store.imported", `${String(staged.memories)} memories, ${String(staged.bytes)} bytes`);
     this.tell("store.imported", storeId);
     // Opened once now, so the first call finds it open (its index was built in staging).
+    // If the open below throws, the answer falls back to the staged count (`type = memory` rows, starter notes in).
     let memories = staged.memories;
     try {
       // The home's count (MV1, `today.ts#homeCount`): the number the home says next ("Claude remembers N things"),

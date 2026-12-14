@@ -18,6 +18,7 @@
  * Hermetic: demo stores seeded into temp dirs, removed after.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -101,6 +102,13 @@ beforeAll(async () => {
     q.store.advanceClock("2026-07-14");
   } finally {
     q.close();
+  }
+  // Written two days back on the calendar too (MV1: "new today" is the write instant's date, not the lived day).
+  const qdb = new Database(join(quietDir, "counterparts.sqlite"));
+  try {
+    qdb.run("UPDATE memories SET created_at = created_at - ? WHERE body LIKE '%before a quiet day%'", [2 * 24 * 60 * 60 * 1000]);
+  } finally {
+    qdb.close();
   }
 }, 180_000);
 
@@ -458,7 +466,9 @@ describe("7. another folder's words stay in its folder (DB7, 2026-12-09)", () =>
       // The three plain folder memories, and the one that became core, are one line in words that name only the folder.
       const folderLine = lines.find((l) => l.kind === "folder");
       expect(folderLine?.text).toBe("9 written in hiring"); // three, the owner's, the merge, two reflections, the core one, the door's
-      expect(d.today.newToday).toBe(12);
+      // 13: every row here was written now, the core one seeded with an old birth day too (MV1: new today is the
+      // write instant's calendar date, not the lived day it was born on).
+      expect(d.today.newToday).toBe(13);
       expect(lines).toContainEqual({ kind: "dream", text: "Dreamed", to: { hash: "self/dreams" } });
       expect(d.feed).toEqual([]);
       expect(folderLine?.to).toEqual({ hash: "memories?state=live" });

@@ -144,7 +144,7 @@ export const statsMarkup = `
 /** The cards to show, as [big, small] pairs. DOM-free, for the tests. `day` is the lived day (days of use). */
 export function statCards(hero) {
   const out = [];
-  if (hero.day >= 2) out.push(["Day " + hero.day.toLocaleString("en-US"), "of use, since your first conversation"]);
+  if (hero.day >= 2) out.push(["Day " + hero.day.toLocaleString("en-US"), "of use"]);
   if (hero.newToday > 0 && hero.newToday < hero.memories) out.push([hero.newToday.toLocaleString("en-US") + " new today", "remembered since this morning"]);
   return out;
 }

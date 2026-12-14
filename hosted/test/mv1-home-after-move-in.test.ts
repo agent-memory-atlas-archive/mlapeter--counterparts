@@ -193,7 +193,7 @@ describe("MV1: the hosted home after a move-in, through the real door", () => {
     const opening = ((await mind.json()) as { opening: string }).opening;
     assert.equal(opening, `Day ${String(DAYS_OF_USE)} · Who I am`);
     const cards = start.statCards(h.hero);
-    assert.deepEqual(cards[0], [`Day ${String(DAYS_OF_USE)}`, "of use, since your first conversation"]);
+    assert.deepEqual(cards[0], [`Day ${String(DAYS_OF_USE)}`, "of use"]);
   });
 
   test("3. nothing moved in is new today; a memory written today is", async () => {
@@ -210,6 +210,19 @@ describe("MV1: the hosted home after a move-in, through the real door", () => {
     const later = await home(m.me);
     assert.equal(later.hero.newToday, 1);
     assert.deepEqual(start.statCards(later.hero).find(([big]) => /new today/.test(big)), ["1 new today", "remembered since this morning"]);
+    // Written before the clock moved: the day's boundary advances the lived day past the one it was born on, and it
+    // is still today's.
+    const storeId = m.r.app.accounts.person(m.personId)!.storeId!;
+    const advanced = await m.r.app.tenants.withTenant(storeId, { timeZone: "America/Denver" }, (t, server) =>
+      t.serial(async () => {
+        await server.counterpart.sessionEnd();
+        return server.counterpart.store.livedDay();
+      }),
+    );
+    assert.equal(advanced, DAYS_OF_USE + 1);
+    const next = await home(m.me);
+    assert.equal(next.hero.day, DAYS_OF_USE + 1);
+    assert.equal(next.hero.newToday, 1);
   });
 
   test("4. one memory count: 'N memories moved in' is the number the home says next", async () => {
