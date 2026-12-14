@@ -158,8 +158,10 @@ describe("WARM3: the hosted home's top, through the real door", () => {
     // One thing remembered is "1 thing".
     assert.equal(start.startWords({ ai: "claude", hello: false, count: 1 }).heading, "Claude remembers 1 thing about you");
     // The cards: every memory is new today, so "new today" would only repeat the top; day one has no day card.
-    assert.deepEqual(start.statCards(hero), hero.day >= 1 ? [[`Day ${String(hero.day + 1)}`, "since your first conversation"]] : []);
-    assert.deepEqual(start.statCards({ day: 4, newToday: 2, memories: 30 }), [["Day 5", "since your first conversation"], ["2 new today", "remembered since this morning"]]);
+    // The day is the lived day as is (MV1: the wake's and the self page's), shown from the second day of use.
+    assert.deepEqual(start.statCards(hero), hero.day >= 2 ? [[`Day ${String(hero.day)}`, "of use"]] : []);
+    assert.deepEqual(start.statCards({ day: 4, newToday: 2, memories: 30 }), [["Day 4", "of use"], ["2 new today", "remembered since this morning"]]);
+    assert.deepEqual(start.statCards({ day: 1, newToday: 2, memories: 30 }), [["2 new today", "remembered since this morning"]]);
   });
 
   test("the starter notes a store is born with are not counted in N, nor listed", async () => {

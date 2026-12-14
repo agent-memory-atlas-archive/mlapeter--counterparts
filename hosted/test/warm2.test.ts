@@ -151,7 +151,8 @@ describe("06: landing on the dashboard, and its welcome line", () => {
       assert.equal(dash.status, 200);
       // WARM3: the AI by name, `none` here (the home's button is "Connect your AI"); no hello.
       const html = await dash.text();
-      assert.match(html, /<meta name="counterparts-ai" content="none">\n<\/head>/);
+      // MV1: and nothing was ever connected, so a count's line would ask for a first connect, not "again".
+      assert.match(html, /<meta name="counterparts-ai" content="none">\n<meta name="counterparts-connect" content="first">\n<\/head>/);
       assert.doesNotMatch(html, /counterparts-welcome/);
       assert.equal(dash.headers.getSetCookie().some((c) => c.startsWith("cp_welcomed=")), false);
     }
