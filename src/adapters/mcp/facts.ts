@@ -132,14 +132,17 @@
  *        `· happened Mon 10-05 · due Thu 10-15`; neither: `· no event date`)
  *      learned 09-28 in ~/counterparts · session a1b2c3d4 · CURRENT
  *        (with another result on the same day: `learned 09-28 14:05 …`)
- *      earlier: "gym at 7" (done, happened 09-12, learned 09-12), changed 09-28 · mem_…
+ *      earlier: "gym at 7" (done, happened 09-12), changed 09-28 · mem_…
  *        (its own status and date — happened, or due, a due date a settle
- *        spent or a `done` revision moved off included — words cut at 100;
- *        PF2, 2026-12-14. A plan or a question a newer memory carried out or
- *        answered reads for what it is: `plan: "draft by 04-15" (due 04-15,
- *        learned 03-01), done 04-01 · mem_…`, `asked: "…" (learned 05-01),
- *        answered 05-02 · mem_…` — it was fulfilled, not replaced. A matched
- *        one more than one link down the chain is listed too.
+ *        spent or a `done` revision moved off included — and the day it was
+ *        learned when that is another day; words cut at 100; PF2, 2026-12-14.
+ *        A plan, a proposal or a question a newer `done` (for a question, any
+ *        newer answer) stands over reads by its own status, not as replaced:
+ *        `plan: "draft by 04-15" (due 04-15, learned 03-01), closed 04-01 · mem_…`,
+ *        `asked: "…" (learned 05-01), closed 05-02 · mem_…`; a proposal made a
+ *        plan, `proposed: …, planned <date>`. "closed", not "done": the newer
+ *        one may be a refusal, a cancellation or "moot" (review of #995). A
+ *        matched one more than one link down the chain is listed too.
  *        A part a dream fold gathered is not replaced: `part: "no shellfish,
  *        ever" (learned 11-02), folded in 11-10 · mem_…`; shown on its own
  *        it reads `folded into mem_…`, not `earlier — now`; 2026-11-14)
@@ -506,12 +509,12 @@ export interface EarlierVersion {
    */
   readonly due?: string;
   /**
-   * A plan carried out, a question answered, a proposal made a plan (PF2,
-   * the fold `part:` precedent): the line reads `<label>: …, <verb> <on>`,
+   * A plan or a question closed, a proposal made a plan (PF2, the fold
+   * `part:` precedent): the line reads `<label>: …, <verb> <on>`,
    * not `earlier … changed`. Only when its status and the status of the
    * memory that holds over it differ that way.
    */
-  readonly then?: { readonly label: "plan" | "proposed" | "asked"; readonly verb: "done" | "answered" | "planned"; readonly on: string };
+  readonly then?: { readonly label: "plan" | "proposed" | "asked"; readonly verb: "closed" | "planned"; readonly on: string };
 }
 
 /**
@@ -1922,15 +1925,32 @@ function factItem(
     };
   };
   /** A plan carried out, a question answered, a proposal made a plan: what the older one was, against the one holding over it. */
-  const thenOf = (older: string | null, holder: { status: string | null; occurred_on: string | null; learned_on: string } | undefined, settled: string): EarlierVersion["then"] => {
+  // The verb is `closed`, never "done" or "answered" (review of #995): a
+  // `done` holder is as often a refusal, a cancellation or a plan parked as
+  // one carried out, and an ask's holder is often "moot". The label is the
+  // older memory's own status, always true; `closed` says only that a newer
+  // memory stands over it.
+  const thenOf = (
+    older: { status: string | null; occurred_on: string | null },
+    holder: { status: string | null; occurred_on: string | null; learned_on: string } | undefined,
+    settled: string,
+  ): EarlierVersion["then"] => {
     if (holder === undefined) return undefined;
-    const was = statusOf(older);
+    const was = statusOf(older.status);
     const now = statusOf(holder.status);
     const learned = holder.learned_on.length >= 10 ? holder.learned_on.slice(0, 10) : settled;
-    if (was === "asked" && now !== "asked") return { label: "asked", verb: "answered", on: learned };
+    if (was === "asked" && now !== "asked") return { label: "asked", verb: "closed", on: learned };
     if ((was === "planned" || was === "proposed") && now === "done") {
-      const did = holder.occurred_on !== null && parseCalendarDate(holder.occurred_on)?.precision === "day" ? holder.occurred_on : learned;
-      return { label: was === "planned" ? "plan" : "proposed", verb: "done", on: did };
+      // The holder's own day, only when it is its own: a `remember … updates`
+      // sent without occurredOn carries the plan's date over
+      // (`counterpart-deposit.ts#carryFacts`), and the plan's day is not when it closed.
+      const day = holder.occurred_on;
+      const own =
+        day !== null &&
+        parseCalendarDate(day)?.precision === "day" &&
+        day !== older.occurred_on &&
+        !(learned.length === 10 && day > learned);
+      return { label: was === "planned" ? "plan" : "proposed", verb: "closed", on: own ? day : learned };
     }
     if (was === "proposed" && now === "planned") return { label: "proposed", verb: "planned", on: learned };
     return undefined;
@@ -1941,7 +1961,7 @@ function factItem(
     if (o === undefined || !canName(id)) return null;
     const changed = localDate(p.updated_at, zone);
     const fold = isFoldPair(p);
-    const then = fold || p.holds === null ? undefined : thenOf(o.status ?? null, store.row(p.holds), changed);
+    const then = fold || p.holds === null ? undefined : thenOf({ status: o.status ?? null, occurred_on: o.occurred_on ?? null }, store.row(p.holds), changed);
     return {
       text: plainLine(o.title ?? o.body, FACTS_EARLIER_CHARS),
       learned: o.learned_on.length > 0 ? o.learned_on : null,
@@ -2285,11 +2305,12 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
       e.then === undefined && e.folded !== true && e.status !== undefined ? e.status : null,
       e.happened === undefined ? null : `${plan ? "for" : "happened"} ${shortDate(e.happened, today)}`,
       e.due === undefined || e.due === e.happened ? null : `due ${shortDate(e.due, today)}`,
-      e.learned === null ? null : `learned ${shortDate(e.learned, today)}`,
+      // Learned the day it happened says that day once (review of #995).
+      e.learned === null || e.learned === e.happened ? null : `learned ${shortDate(e.learned, today)}`,
     ].filter((x): x is string => x !== null);
     const facts = own.length === 0 ? "" : ` (${own.join(", ")})`;
     // A fold's part was gathered, not replaced: `part: …, folded in <date>`.
-    // A plan carried out, a question answered: `plan: …, done <date>` (PF2).
+    // A plan or a question closed: `plan: …, closed <date>` (PF2).
     const label = e.folded === true ? "part" : (e.then?.label ?? "earlier");
     const changed =
       e.folded !== true && e.then !== undefined

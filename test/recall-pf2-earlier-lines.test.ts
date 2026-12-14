@@ -124,6 +124,8 @@ describe("part 2: an earlier line keeps its own status and date, cut at 100", ()
     expect(line).toContain("done");
     expect(line).toContain("happened 08-14");
     expect(line).toContain("changed 10-03");
+    // Cut at 100, not 60: the title is 91 characters, so it is whole.
+    expect(line).toContain(`"${longTitle}"`);
   });
 
   test("a plan's due date, spent by a settle, is on the plan's line", async () => {
@@ -139,7 +141,7 @@ describe("part 2: an earlier line keeps its own status and date, cut at 100", ()
     const line = block(answer, done).find((l) => l.includes(plan)) ?? "";
     expect(line).toContain("due 10-15");
     expect(line.trimStart().startsWith("plan: ")).toBe(true);
-    expect(line).toContain("done 10-01");
+    expect(line).toContain("closed 10-01");
     expect(line).not.toContain("changed");
   });
 
@@ -155,19 +157,19 @@ describe("part 2: an earlier line keeps its own status and date, cut at 100", ()
     const line = block(answer, done).find((l) => l.includes(plan)) ?? "";
     expect(line).toContain("due 10-20");
     expect(line.trimStart().startsWith("plan: ")).toBe(true);
-    expect(line).toContain("done 10-02");
+    expect(line).toContain("closed 10-02");
   });
 });
 
 describe("part 3: a status-differing pair reads for what it is", () => {
-  test("asked → done: `asked: …, answered <date>`", async () => {
+  test("asked → done: `asked: …, closed <date>`", async () => {
     const c = brain();
     const asked = await remember(c, { title: "Craig asked about the zqlease renewal terms", text: "Craig asked whether the zqlease renews at the same rent.", status: "asked" });
     const answered = await remember(c, { title: "Lease renews at same rent", text: "Told Craig the lease renews at the same rent.", status: "done", updates: asked });
     const answer = await recall(c, "zqlease");
     const line = block(answer, answered).find((l) => l.includes(asked)) ?? "";
     expect(line.trimStart().startsWith("asked: ")).toBe(true);
-    expect(line).toContain("answered 10-03");
+    expect(line).toContain("closed 10-03");
     expect(line).not.toContain("earlier");
     expect(line).not.toContain("changed");
   });
@@ -183,5 +185,56 @@ describe("part 3: a status-differing pair reads for what it is", () => {
     expect(line).toContain("planned");
     expect(line).toContain("due 10-20");
     expect(line).toContain("changed 10-03");
+  });
+
+  test("a done revision sent without occurredOn inherits the plan's date: closed reads the day it was learned, not the plan's", async () => {
+    const c = brain();
+    // A day already past and before the revision: only "not the plan's own day" tells it apart.
+    const plan = await remember(c, { title: "Goal: zqrecital on 10-01", text: "The zqrecital rehearsal schedule ended with the show on October 1.", status: "planned", occurredOn: "2026-10-01" });
+    const done = await remember(c, { title: "Recital called off", text: "The recital was called off; the hall flooded and nothing is rescheduled.", status: "done", updates: plan });
+    // The probe's shape: the revision carried the plan's day over.
+    expect(c.store.row(done)?.occurred_on).toBe("2026-10-01");
+    const answer = await recall(c, "zqrecital");
+    const line = block(answer, done).find((l) => l.includes(plan)) ?? "";
+    expect(line.trimStart().startsWith("plan: ")).toBe(true);
+    expect(line).toContain("for 10-01");
+    expect(line).toContain("closed 10-03");
+    expect(line).not.toContain("closed 10-01");
+  });
+
+  test("a deep label is read against its direct holder: A planned → B done → head planned reads `plan: …, closed <B's day>`", async () => {
+    const c = brain();
+    const a = c.store.put({ type: "memory", kind: "fact", title: "Plan to zqrepaint the porch", body: "Plan to zqrepaint the porch before the rains.", status: "planned" });
+    const b = c.store.put({ type: "memory", kind: "fact", title: "Porch repainted", body: "The porch was repainted, two coats.", status: "done", occurredOn: "2026-09-25" });
+    const head = c.store.put({ type: "memory", kind: "fact", title: "Next: stain the deck", body: "Next up is staining the deck in spring.", status: "planned" });
+    expect(settle(c.store, { holds: b, over: a, how: "changed", why: "done", actor: "session" }).ok).toBe(true);
+    expect(settle(c.store, { holds: head, over: b, how: "changed", why: "next step", actor: "session" }).ok).toBe(true);
+    const answer = await recall(c, "zqrepaint");
+    const line = block(answer, head).find((l) => l.includes(a)) ?? "";
+    expect(line.trimStart().startsWith("plan: ")).toBe(true);
+    expect(line).toContain("closed 09-25");
+  });
+
+  test("proposed → planned: `proposed: …, planned <date>`", async () => {
+    const c = brain();
+    const prop = c.store.put({ type: "memory", kind: "fact", title: "Maybe a zqcabin weekend in November", body: "Proposed a zqcabin weekend sometime in November.", status: "proposed" });
+    const plan = c.store.put({ type: "memory", kind: "fact", title: "Cabin weekend booked", body: "The cabin weekend is booked for the second weekend.", status: "planned" });
+    expect(settle(c.store, { holds: plan, over: prop, how: "changed", why: "booked", actor: "session" }).ok).toBe(true);
+    const answer = await recall(c, "zqcabin");
+    const line = block(answer, plan).find((l) => l.includes(prop)) ?? "";
+    expect(line.trimStart().startsWith("proposed: ")).toBe(true);
+    expect(line).toContain("planned 10-03");
+  });
+
+  test("a repeat's anchor is never shown as due", async () => {
+    const c = brain();
+    const old = await remember(c, { title: "zqyoga every Tuesday", text: "The zqyoga class is every Tuesday evening at the community hall.", eventDate: "2026-09-01", recurring: "weekly" });
+    const now = c.store.put({ type: "memory", kind: "fact", title: "Yoga moved", body: "Yoga moved to Thursdays at the gym, same time." });
+    expect(settle(c.store, { holds: now, over: old, how: "changed", why: "moved", actor: "owner" }).ok).toBe(true);
+    const answer = await recall(c, "zqyoga");
+    const line = block(answer, now).find((l) => l.includes(old)) ?? "";
+    expect(line.length).toBeGreaterThan(0);
+    expect(line).not.toContain("due");
+    expect(line).not.toContain("09-01");
   });
 });
