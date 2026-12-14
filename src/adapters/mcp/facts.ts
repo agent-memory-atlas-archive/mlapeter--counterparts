@@ -132,8 +132,15 @@
  *        `· happened Mon 10-05 · due Thu 10-15`; neither: `· no event date`)
  *      learned 09-28 in ~/counterparts · session a1b2c3d4 · CURRENT
  *        (with another result on the same day: `learned 09-28 14:05 …`)
- *      earlier: "gym at 7" (learned 09-12), changed 09-28 · mem_…
- *        (a part a dream fold gathered is not replaced: `part: "no shellfish,
+ *      earlier: "gym at 7" (done, happened 09-12, learned 09-12), changed 09-28 · mem_…
+ *        (its own status and date — happened, or due, a due date a settle
+ *        spent or a `done` revision moved off included — words cut at 100;
+ *        PF2, 2026-12-14. A plan or a question a newer memory carried out or
+ *        answered reads for what it is: `plan: "draft by 04-15" (due 04-15,
+ *        learned 03-01), done 04-01 · mem_…`, `asked: "…" (learned 05-01),
+ *        answered 05-02 · mem_…` — it was fulfilled, not replaced. A matched
+ *        one more than one link down the chain is listed too.
+ *        A part a dream fold gathered is not replaced: `part: "no shellfish,
  *        ever" (learned 11-02), folded in 11-10 · mem_…`; shown on its own
  *        it reads `folded into mem_…`, not `earlier — now`; 2026-11-14)
  *      corrected (was wrong): "gym on Tuesdays" (learned 09-10), corrected 09-11 · mem_…
@@ -190,7 +197,8 @@ import {
 } from "../../core/recall/index.js";
 import type { DayWindow, FeelingWhose, SemanticSource, TimeAsk } from "../../core/recall/index.js";
 import { STOPWORDS } from "../../core/recall/reference.js";
-import { recurringWindowAt, withTunables } from "../../core/prospective/index.js";
+import { DATE_MOVED_TO_META, RECURRING_META, recurringWindowAt, withTunables } from "../../core/prospective/index.js";
+import { REMINDER_SPENT_BY_META } from "../../core/reconsolidation.js";
 import { statusOf, stemTerm, tokenize } from "../../core/store/index.js";
 import type { ContradictionRow, RecallRow } from "../../core/store/index.js";
 import { addDays, daysBetween, localDate, localTime, occurrenceBetween, parseCalendarDate, readableMonth, readableRecurrence } from "../../core/time.js";
@@ -227,6 +235,8 @@ export const FACTS_MEANING_CAP = 100;
 export const FACTS_WEAK_FRACTION = 0.2;
 /** Earlier versions shown under a result; the rest are counted. */
 export const FACTS_EARLIER_SHOWN = 2;
+/** An earlier line's words (PF2, 2026-12-14: 60 cut "rescheduled" off a plan's title; L3's tail titles run to 80-100). */
+export const FACTS_EARLIER_CHARS = 100;
 /**
  * Corrected versions named under a result; the rest are counted. One more than
  * the earlier ones: an earlier (`changed`) memory is still live, so a question's
@@ -484,6 +494,24 @@ export interface EarlierVersion {
    * replace it (2026-11-14, `recall/standing.ts#foldedOver`).
    */
   readonly folded?: true;
+  /** Its own status, as stored (PF2): `done`, `planned`, `proposed`, `asked`; absent when none. */
+  readonly status?: string;
+  /** Its own `occurred_on` (PF2): said `happened <date>` (a plan's: `for <date>`). */
+  readonly happened?: string;
+  /**
+   * Its reminder date (PF2): the one it holds, or — gone from the row — the
+   * one a settle spent (`reminderSpentBy`) or a revision moved off
+   * (`reminderMovedTo`), read from the version row that kept it. Never a
+   * repeat's anchor.
+   */
+  readonly due?: string;
+  /**
+   * A plan carried out, a question answered, a proposal made a plan (PF2,
+   * the fold `part:` precedent): the line reads `<label>: …, <verb> <on>`,
+   * not `earlier … changed`. Only when its status and the status of the
+   * memory that holds over it differ that way.
+   */
+  readonly then?: { readonly label: "plan" | "proposed" | "asked"; readonly verb: "done" | "answered" | "planned"; readonly on: string };
 }
 
 /**
@@ -1859,6 +1887,71 @@ function factItem(
   const lastWritten = journal && row.updated_at !== null ? localDate(row.updated_at, zone) : null;
   const learnedAt = !journal && row.created_at !== null && row.created_at > 0 ? localTime(row.created_at, zone).slice(0, 5) : "";
 
+  // PF2 (2026-12-14): an earlier line keeps what it was — its own status, its
+  // own date (happened, or due), and, when a plan was carried out or a
+  // question answered, a label that says so.
+  const versionsOf = (id: string) => safe(() => store.versions(id), []);
+  /** The due date a row held: its own, else (the pointer set) the one its newest version kept. Never a repeat's anchor. */
+  const dueHeld = (id: string | null, eventDate: string | null, metaText: string | null | undefined): string | null => {
+    let meta: Record<string, unknown> = {};
+    try {
+      const m: unknown = JSON.parse(metaText ?? "{}");
+      if (m !== null && typeof m === "object") meta = m as Record<string, unknown>;
+    } catch {
+      /* unreadable meta: no pointer, no repeat */
+    }
+    if (meta[RECURRING_META] !== undefined) return null;
+    if (eventDate !== null && eventDate.length > 0) return eventDate;
+    if (id === null || (typeof meta[REMINDER_SPENT_BY_META] !== "string" && typeof meta[DATE_MOVED_TO_META] !== "string")) return null;
+    const kept = [...versionsOf(id)].reverse().find((v) => (v.reason === "reminder-spent" || v.reason === "reminder-moved") && (v.event_date ?? "").length > 0);
+    return kept?.event_date ?? null;
+  };
+  const ownFacts = (
+    status: string | null,
+    occurred: string | null,
+    eventDate: string | null,
+    metaText: string | null | undefined,
+    id: string | null = null,
+  ): { status?: string; happened?: string; due?: string } => {
+    const st = statusOf(status);
+    const due = dueHeld(id, eventDate, metaText);
+    return {
+      ...(st === null ? {} : { status: st }),
+      ...(occurred === null || occurred.length === 0 ? {} : { happened: occurred }),
+      ...(due === null ? {} : { due }),
+    };
+  };
+  /** A plan carried out, a question answered, a proposal made a plan: what the older one was, against the one holding over it. */
+  const thenOf = (older: string | null, holder: { status: string | null; occurred_on: string | null; learned_on: string } | undefined, settled: string): EarlierVersion["then"] => {
+    if (holder === undefined) return undefined;
+    const was = statusOf(older);
+    const now = statusOf(holder.status);
+    const learned = holder.learned_on.length >= 10 ? holder.learned_on.slice(0, 10) : settled;
+    if (was === "asked" && now !== "asked") return { label: "asked", verb: "answered", on: learned };
+    if ((was === "planned" || was === "proposed") && now === "done") {
+      const did = holder.occurred_on !== null && parseCalendarDate(holder.occurred_on)?.precision === "day" ? holder.occurred_on : learned;
+      return { label: was === "planned" ? "plan" : "proposed", verb: "done", on: did };
+    }
+    if (was === "proposed" && now === "planned") return { label: "proposed", verb: "planned", on: learned };
+    return undefined;
+  };
+  /** The line for the memory a settled `changed` pair is over (`id`). */
+  const pairLine = (p: ContradictionRow, id: string): EarlierVersion | null => {
+    const o = store.row(id);
+    if (o === undefined || !canName(id)) return null;
+    const changed = localDate(p.updated_at, zone);
+    const fold = isFoldPair(p);
+    const then = fold || p.holds === null ? undefined : thenOf(o.status ?? null, store.row(p.holds), changed);
+    return {
+      text: plainLine(o.title ?? o.body, FACTS_EARLIER_CHARS),
+      learned: o.learned_on.length > 0 ? o.learned_on : null,
+      changed,
+      id,
+      ...(fold ? { folded: true as const } : {}),
+      ...ownFacts(o.status ?? null, o.occurred_on ?? null, o.event_date ?? null, o.meta, id),
+      ...(then === undefined ? {} : { then }),
+    };
+  };
   // Earlier: in-place versions whose words differ, then `changed` pairs it holds.
   const earlier: EarlierVersion[] = [];
   const versions = safe(() => store.versions(c.id), []);
@@ -1868,9 +1961,10 @@ function factItem(
     // and since then an append keeps no version at all (`store#appendBody`).
     if (v.body.length === 0 || v.body === doc.body || v.reason === "episode-chapter" || v.reason === "episode-append") continue;
     earlier.push({
-      text: plainLine(v.title ?? v.body, 60),
+      text: plainLine(v.title ?? v.body, FACTS_EARLIER_CHARS),
       learned: v.learned_on.length > 0 ? v.learned_on : null,
       changed: v.archived_at > 0 ? localDate(v.archived_at, zone) : null,
+      ...ownFacts(v.status ?? null, v.occurred_on ?? null, v.event_date ?? null, v.meta),
     });
   }
   let corrected = 0;
@@ -1883,15 +1977,8 @@ function factItem(
     if (p.a !== c.id && p.b !== c.id) continue;
     const other = p.a === c.id ? p.b : p.a;
     if (p.state === "settled" && p.how === "changed" && p.holds === c.id && p.over !== null) {
-      const o = store.row(p.over);
-      if (o === undefined || !canName(p.over)) continue;
-      earlier.push({
-        text: plainLine(o.title ?? o.body, 60),
-        learned: o.learned_on.length > 0 ? o.learned_on : null,
-        changed: localDate(p.updated_at, zone),
-        id: p.over,
-        ...(isFoldPair(p) ? { folded: true as const } : {}),
-      });
+      const e = pairLine(p, p.over);
+      if (e !== null) earlier.push(e);
     } else if (p.state === "settled" && p.how === "changed" && p.over === c.id && p.holds !== null) {
       changedOver = true;
     } else if (p.state === "settled" && p.how === "corrected" && p.holds === c.id) {
@@ -1914,6 +2001,22 @@ function factItem(
     } else if (p.state === "unsettled" && p.a === c.id) {
       const b = store.row(p.b);
       if (b !== undefined && b.archived === 0 && b.superseded_by === null && canName(p.b)) standing.push(`unsettled — may be out of date, see ${p.b}`);
+    }
+  }
+  // A MATCHED ONE MORE THAN ONE LINK DOWN (PF2, 2026-12-14): on A→B→C with
+  // only A matched, `foldEarlier` folded A into C, and C's own pairs name
+  // only B — A was in no row and on no line. It is listed by its own pair
+  // (over A, held by B), so its label and date are its own; matched, it
+  // sorts first below.
+  {
+    const listed = new Set(earlier.map((e) => e.id).filter((id): id is string => id !== undefined));
+    for (const id of c.foldedEarlier.keys()) {
+      if (id === c.id || listed.has(id)) continue;
+      const p = pairs.find((x) => x.state === "settled" && x.how === "changed" && x.over === id && x.holds !== null);
+      const e = p === undefined ? null : pairLine(p, id);
+      if (e === null) continue;
+      earlier.push(e);
+      listed.add(id);
     }
   }
   // "now" names the END of the chain, the memory recall's standing, a write's
@@ -2175,10 +2278,25 @@ function itemLines(m: FactItem, i: number | "-", today: string, excerptChars: nu
     out.push(`   learned ${m.learned === null ? "date unknown" : `${shortDate(m.learned, today)}${at}`}${by}${where}${who}${updated} · ${standing}${extra}`);
   }
   for (const e of m.earlier) {
-    const learned = e.learned === null ? "" : ` (learned ${shortDate(e.learned, today)})`;
+    // Its own status (unless its label says it), its own dates, then learned (PF2).
+    const plan = e.status === "planned" || e.status === "proposed" || e.status === "asked";
+    const own = [
+      e.then === undefined && e.folded !== true && e.status !== undefined ? e.status : null,
+      e.happened === undefined ? null : `${plan ? "for" : "happened"} ${shortDate(e.happened, today)}`,
+      e.due === undefined || e.due === e.happened ? null : `due ${shortDate(e.due, today)}`,
+      e.learned === null ? null : `learned ${shortDate(e.learned, today)}`,
+    ].filter((x): x is string => x !== null);
+    const facts = own.length === 0 ? "" : ` (${own.join(", ")})`;
     // A fold's part was gathered, not replaced: `part: …, folded in <date>`.
-    const changed = e.changed === null ? "" : `, ${e.folded === true ? "folded in" : "changed"} ${shortDate(e.changed, today)}`;
-    out.push(`   ${e.folded === true ? "part" : "earlier"}: "${e.text}"${learned}${changed}${e.id === undefined ? "" : ` · ${e.id}`}`);
+    // A plan carried out, a question answered: `plan: …, done <date>` (PF2).
+    const label = e.folded === true ? "part" : (e.then?.label ?? "earlier");
+    const changed =
+      e.folded !== true && e.then !== undefined
+        ? `, ${e.then.verb} ${shortDate(e.then.on, today)}`
+        : e.changed === null
+          ? ""
+          : `, ${e.folded === true ? "folded in" : "changed"} ${shortDate(e.changed, today)}`;
+    out.push(`   ${label}: "${e.text}"${facts}${changed}${e.id === undefined ? "" : ` · ${e.id}`}`);
   }
   if (m.earlierMore > 0) out.push(`   +${String(m.earlierMore)} more earlier`);
   if ((m.partsMore ?? 0) > 0) out.push(`   +${String(m.partsMore)} more ${m.partsMore === 1 ? "part" : "parts"}`);

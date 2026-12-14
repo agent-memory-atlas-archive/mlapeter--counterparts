@@ -131,6 +131,7 @@ describe("part 2: an earlier line keeps its own status and date, cut at 100", ()
     expect(out.ok).toBe(true);
     // The settle spent the date: it is off the plan now, kept in its version.
     expect(c.store.row(plan)?.event_date ?? null).toBeNull();
+    expect(typeof c.store.readProse(plan).meta["reminderSpentBy"]).toBe("string");
     const answer = await recall(c, "zqdraft");
     const line = block(answer, done).find((l) => l.includes(plan)) ?? "";
     expect(line).toContain("due 10-15");
@@ -144,6 +145,9 @@ describe("part 2: an earlier line keeps its own status and date, cut at 100", ()
     const plan = await remember(c, { title: "Goal: zqessay by 10-20", text: "Send the zqessay to the editor by October 20.", status: "planned", eventDate: "2026-10-20" });
     const done = await remember(c, { title: "Essay sent", text: "Sent the essay to the editor today.", status: "done", occurredOn: "2026-10-02", updates: plan });
     expect(c.store.row(plan)?.event_date ?? null).toBeNull();
+    // The other path: the revision moved the date off (`moveReminder`), not a settle's spend.
+    expect(c.store.readProse(plan).meta["reminderMovedTo"]).toBe(done);
+    expect(c.store.readProse(plan).meta["reminderSpentBy"]).toBeUndefined();
     const answer = await recall(c, "zqessay");
     const line = block(answer, done).find((l) => l.includes(plan)) ?? "";
     expect(line).toContain("due 10-20");
