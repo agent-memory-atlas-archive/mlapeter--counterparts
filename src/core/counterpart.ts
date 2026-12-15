@@ -228,6 +228,7 @@ import { chapterSummaries } from "./self/summaries.js";
 import { claimKey, cutSentences, pageClaims } from "./self/page.js";
 import { MENTION_CUT_BODY, MENTION_CUT_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recordMentions } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions } from "./self/mentions.js";
+import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, writeTitleCuts } from "./self/deleted-titles.js";
 import { setDownNote } from "./self/set-down.js";
 import type { SetDownTouched } from "./self/set-down.js";
 import { withNightLine, withTodaySoFar } from "./self/briefing.js";
@@ -3162,6 +3163,83 @@ export class Counterpart {
       return daySummaries(this.store, { unhidden: true }).map((d) => ({ about: d.about, text: d.text }));
     } catch {
       return [];
+    }
+  }
+
+  /**
+   * A DELETED MEMORY'S TITLE OFF WHAT QUOTES IT, AT ONCE (DEL2, 2026-12-15,
+   * `self/deleted-titles.ts`): a chapter, or a chapter summary, titled with
+   * the memory's title (exact or near-exact) loses that title now — a title
+   * is a name, not prose, so it does not wait for the night. A `revise`, so
+   * the old title is the version before it and an undo puts it back
+   * (`restoreTitlesOf`). The record holds ids only. `doc` is the memory's
+   * words while they can be read; null finds nothing. Counts what it cut, by
+   * kind. Never throws.
+   */
+  cutTitlesOf(id: string, doc: { title?: string | null; body: string } | null): { chapters: number; summaries: number } {
+    const out = { chapters: 0, summaries: 0 };
+    try {
+      if (this.observer) return out;
+      const title = memoryTitleOf(doc);
+      if (title === null) return out;
+      const rows = rowsQuotingTitle(this.store, id, title);
+      if (rows.length === 0) return out;
+      const cut: string[] = [];
+      for (const rid of rows) {
+        try {
+          const row = this.store.row(rid);
+          if (row === undefined) continue;
+          // The body is untouched, so the row keeps its model (`Store#revise`).
+          this.store.revise(rid, { title: null, reason: TITLE_CUT_REASON });
+          cut.push(rid);
+          if (row.type === "episode") out.chapters += 1;
+          else out.summaries += 1;
+        } catch {
+          /* one row that will not revise keeps its title */
+        }
+      }
+      if (cut.length > 0) {
+        const record = readTitleCuts(this.store);
+        record.set(id, [...new Set([...(record.get(id) ?? []), ...cut])]);
+        writeTitleCuts(this.store, record);
+        markWakeBehind(this.store, "removal");
+        this.emit("self.mentions.titles.cut", id, { chapters: out.chapters, summaries: out.summaries });
+      }
+      return out;
+    } catch {
+      return out;
+    }
+  }
+
+  /**
+   * AN UNDO PUTS THE TITLES BACK (DEL2): each row whose title the delete cut,
+   * when nothing has titled it since, gets the title from the version the cut
+   * kept. The record for `id` goes. Counts what it restored. Never throws.
+   */
+  restoreTitlesOf(id: string): number {
+    try {
+      if (this.observer) return 0;
+      const record = readTitleCuts(this.store);
+      const rows = record.get(id);
+      if (rows === undefined) return 0;
+      let restored = 0;
+      for (const rid of rows) {
+        const title = titleBeforeCut(this.store, rid);
+        if (title === null) continue;
+        try {
+          this.store.revise(rid, { title, reason: TITLE_RESTORE_REASON });
+          restored += 1;
+        } catch {
+          /* left untitled */
+        }
+      }
+      record.delete(id);
+      writeTitleCuts(this.store, record);
+      if (restored > 0) markWakeBehind(this.store, "removal");
+      this.emit("self.mentions.titles.restored", id, { restored });
+      return restored;
+    } catch {
+      return 0;
     }
   }
 

@@ -1637,7 +1637,8 @@ export class Store {
     id: string,
     patch: {
       body?: string;
-      title?: string;
+      /** A new title, or `null` to take it off (DEL2: a title that quoted a deleted memory). */
+      title?: string | null;
       meta?: Record<string, unknown>;
       learnedOn?: string;
       happenedOn?: string;
@@ -1704,7 +1705,8 @@ export class Store {
         body: patch.body ?? prior.body,
         meta: patch.meta ? { ...prior.meta, ...patch.meta } : prior.meta,
       };
-      if (patch.title !== undefined) next.title = patch.title;
+      if (patch.title === null) delete next.title;
+      else if (patch.title !== undefined) next.title = patch.title;
       if (patch.learnedOn !== undefined) next.learnedOn = patch.learnedOn;
       if (patch.happenedOn !== undefined) next.happenedOn = patch.happenedOn;
       if (eventDate === null) delete next.eventDate;
