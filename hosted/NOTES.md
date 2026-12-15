@@ -1449,3 +1449,20 @@ before EM1 deploys.
   account), is `acct=none`, and can't be tied to a person
   from the line. No command maps a tag to an email yet; the RUNBOOK has a read-only one-liner, checked only
   against a synthetic table with control's column names.
+
+## DIR3 (2026-12-15): prepared for the connectors directory
+
+- **"Came through the site" is `signup_landing` set** (`directory-arrival.ts`). The site sends `land` on every link
+  to /login and nothing else does; `r` can be any tagged link, and `referrer` can come from the browser's Referer
+  (claude.ai's included) with no site visit. A site visit whose tab storage failed, and every account from before SA1
+  (11-17), read as not through the site: harmless, the pointer is true for them too.
+- **The Allow page's pointer replaces BACK1's line** for those sign-ups (they have no Counterparts page to go back to),
+  only on a first connect from claude.ai (`connectionKind` "claude", not Claude Code). A non-site ChatGPT or Gemini
+  first connect gets no line now: the instructions block and the plugin are claude.ai's, and BACK1's line was false
+  for them. Links open in a new tab so the pending sign-in stays put.
+- **The plugin line shows only when the account page would offer the download** (`app.ts#pluginOffered`: the same
+  locks as `hooksPluginZip`), so it never points at a button that isn't there.
+- **The welcome breaks WARM1's one-link note for directory sign-ups only** (the brief asked for both pointers); a site
+  sign-up's welcome is byte for byte as before (`dir3-directory-prep.test.ts`).
+- **Not verified live:** whether claude.ai's directory connect arrives with any attribution at all (expected none),
+  and whether a sign-up started inside claude.ai's Connect reaches /login with a Referer.

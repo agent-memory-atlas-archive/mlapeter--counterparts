@@ -2723,3 +2723,17 @@ thing `renderFactsShown` drops, before LC1's step back from 700, with `fromBefor
 `FACTS_EDGE_LEAD`, folded into `order` beside the score and nowhere else), and `fromBefore.early` with its label in
 `beforeLines`. The recall tool's description is unchanged (still 4,082 with transcripts): the block's label already
 names itself, and the details live in the CONTRACT.
+
+## 2026-12-15 — DIR3: claude.ai's words for the directory review
+
+The review criteria (review-criteria.md:55): "Describe what the tool does, and don't tell Claude how to behave."
+On claude.ai only (`CLAUDE_AI_WORDS`, `CLAUDE_AI_WAKE`, `CLAUDE_AI_SCOPE`, `CLAUDE_AI_DELETE`): every "Do NOT"
+negative is said as a fact about the tool, or dropped where it only repeated a field (session_end's session id);
+consent lines stay as facts ("A dream starts on the person's word…"). `CLAUDE_AI_REMEMBER_READING` replaces
+`REMEMBER_READING` there, without "word for word" (O12). `CLAUDE_AI_ANNOTATIONS` adds `destructiveHint` to
+`self_page`, `scope`, `reflect` (O13). The launch `how`s (`CLAUDE_AI_DREAM_LAUNCH_HOW`, `..._REFLECT_...`) and
+`claudeAiNightLine`'s `start` say what `prompt` is and where its calls run, not "follow it yourself, step by step";
+"without narrating the steps" is gone (O6). The night still runs first on auto ("Run it now, before you reply"):
+whether claude.ai still runs it with these words is a live check, not tested here. Desktop's `how`s
+(`DESKTOP_*_LAUNCH_HOW`) and every other host's words are unchanged. The hosted server serves every client
+(ChatGPT, Gemini) under `CLAUDE_AI_HOST`, so they read the same words. tools/list as claude.ai: 31,490 → 30,708 B.
