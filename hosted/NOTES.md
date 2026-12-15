@@ -1540,3 +1540,23 @@ before EM1 deploys.
   priced as the model that answered.
 - **Not verified against the live API:** no key on the machine it was built on. Everything here runs on a scripted model.
 
+
+## DEMO D2 (2026-12-15): "Keep this one"
+
+- **The sign-up page is the way in, not the demo.** The site's Keep sends the browser to `/login?r=demo&keep=1`, so
+  the email cap, the per-address limits, the code box, Send again and the same-browser auto press all come as they
+  are, and the page reads the same for every address (no account oracle). The demo only marks the visitor
+  (`keeping`) and ties the sent link to them (`keep_links`, in `demo.sqlite`, by the login link's row id).
+- **Pending keep freezes the visitor.** Turns and new conversations are refused while a keep is pending (30 minutes
+  from the press of Keep, then as long as a link sent for it lives), so no turn can be writing the store when it
+  moves. A busy visitor at the press is therefore one being erased; the move waits two seconds, then reads it gone.
+- **Rows, not the file.** The move writes each still-live panel memory as a new row (`putMany`, same id, `isolate`)
+  into the account's store: its words, title, dates, salience and the writer's marks; not its session, meta or
+  feelings. Copying the store file would carry what else a demo store holds (its sessions, recall's traces). The
+  moved rows are embedded by the account's worker as any new row is.
+- **Any browser may press.** A link tied to a keep moves the memories wherever it is pressed (email ownership is the
+  proof, as for any sign-up). So a visitor who types someone else's address hands that person their demo's memories
+  if that person presses a link they didn't ask for. Judged acceptable for v0; requiring the demo cookie at the press
+  would lose the memories of everyone who opens the email on their phone.
+- **A crash between the copy and the erase** leaves the memories in both: the account has them, and the demo is
+  swept at 14 days as any.

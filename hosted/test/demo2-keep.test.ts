@@ -1,0 +1,361 @@
+/**
+ * DEMO D2 (2026-12-15): "Keep this one", through the real doors with a scripted model.
+ * A visitor on the site talks to the demo (`/demo/*`), presses Keep (`POST /demo/keep`),
+ * goes to the app's own sign-up page (`/login?r=demo&keep=1`), and finishes by the
+ * emailed link or the typed code.
+ *
+ *   - A new address: the account's own store has the memories the panel listed, backed up, `signup_source = demo`; no chat text anywhere in the account or
+ *     left in the demo's file; the demo person, its kind and its store are gone.
+ *   - An address that has an account (Mike 12-15, (a)): signed in to it, nothing moves,
+ *     the demo stays, and the account page says so.
+ *   - Keep while a turn answers is refused, as erase is; no turn while a keep is pending.
+ *   - Erase after Keep, before the press: a plain sign-up, nothing moved. Two links for one
+ *     keep: the first press moves, the second is a plain sign-in.
+ *
+ * Hermetic: a temp root per test, removed after; a stub spawner; every word is invented.
+ */
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+
+import { openDb } from "../../src/core/store/db.js";
+import { createApp } from "../src/app.js";
+import type { App } from "../src/app.js";
+import { DEMO_KEEP_WORDS, DEMO_WORDS, solveProof } from "../src/demo.js";
+import { memoryMailer, memoryObjectStore } from "../src/egress.js";
+import { EnvKeyWrapper } from "../src/keys.js";
+import { ScriptedModel } from "../src/model.js";
+import type { ModelRequest } from "../src/model.js";
+import { tenantDir } from "../src/tenants.js";
+import { RECOVERY, formFields, freePort, pressLink, tempRoot } from "./helpers.js";
+
+const SITE = "https://counterparts.ai";
+/** Words only the chat holds (the visitor's message and the reply): never in an account. */
+const CHAT_SAID = "plumsentinel";
+const CHAT_REPLIED = "copperlantern";
+
+let tmp: { root: string; remove: () => void };
+const closers: (() => unknown)[] = [];
+beforeEach(() => {
+  tmp = tempRoot("demo2");
+});
+afterEach(async () => {
+  for (const c of closers.splice(0).reverse()) {
+    try {
+      await c();
+    } catch {
+      /* closed */
+    }
+  }
+  tmp.remove();
+});
+
+interface Rig {
+  app: App;
+  origin: string;
+  model: ScriptedModel;
+  mail: ReturnType<typeof memoryMailer>;
+  root: string;
+}
+
+async function rig(model: ScriptedModel = new ScriptedModel()): Promise<Rig> {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${String(port)}`;
+  const mail = memoryMailer();
+  const app = createApp({
+    dataRoot: join(tmp.root, "data"),
+    publicOrigin: origin,
+    mailer: mail,
+    embedder: null,
+    spawner: () => ({ pid: 4242 }),
+    alerts: { to: "ops@example.test", volume: () => ({ total: 1e12, used: 1 }) },
+    demo: { model, minSolveMs: 0, safetyModel: null },
+    backup: {
+      wrapper: new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1"),
+      sealer: RECOVERY.sealer,
+      objects: memoryObjectStore(),
+      bucket: "bkt",
+      endpoint: "https://acct.r2.cloudflarestorage.com",
+      sidecar: { reload: () => undefined, stop: async () => undefined },
+    },
+  });
+  closers.push(() => app.close());
+  await app.start();
+  await new Promise<void>((r) => app.server.listen(port, "127.0.0.1", () => r()));
+  closers.push(
+    () =>
+      new Promise<void>((r) => {
+        app.server.close(() => r());
+        app.server.closeAllConnections?.();
+      }),
+  );
+  return { app, origin, model, mail, root: join(tmp.root, "data") };
+}
+
+/** One browser: the site's page talking to `/demo/*` (with the site's Origin) and the app's own pages, one cookie jar. */
+class Browser {
+  readonly jar = new Map<string, string>();
+  constructor(private readonly base: string) {}
+  cookie(name: string): string | null {
+    return this.jar.get(name) ?? null;
+  }
+  async go(target: string, init: RequestInit = {}): Promise<Response> {
+    const headers = new Headers(init.headers);
+    if (this.jar.size > 0) headers.set("cookie", [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "));
+    const res = await fetch(new URL(target, this.base), { ...init, headers, redirect: "manual", signal: AbortSignal.timeout(20_000) });
+    for (const raw of res.headers.getSetCookie()) {
+      const parts = raw.split(";").map((p) => p.trim());
+      const i = parts[0]!.indexOf("=");
+      const k = parts[0]!.slice(0, i);
+      const v = parts[0]!.slice(i + 1);
+      if (v === "" || parts.some((p) => /^max-age=0$/i.test(p))) this.jar.delete(k);
+      else this.jar.set(k, v);
+    }
+    return res;
+  }
+  form(target: string, fields: Record<string, string>): Promise<Response> {
+    return this.go(target, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
+  }
+  async demo(path: string, body?: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+    const res = await this.go(path, body === undefined ? { headers: { origin: SITE } } : { method: "POST", headers: { origin: SITE, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const text = await res.text();
+    return { status: res.status, body: text.length === 0 ? {} : (JSON.parse(text) as Record<string, unknown>) };
+  }
+  async say(text: string): Promise<{ status: number; body: Record<string, unknown> }> {
+    if (this.cookie("cp_demo") !== null) return this.demo("/demo/turn", { text });
+    const c = await this.demo("/demo/challenge");
+    const token = c.body["token"] as string;
+    return this.demo("/demo/turn", { text, proof: { token, nonce: solveProof(token, c.body["bits"] as number) } });
+  }
+}
+
+const keepThen = (memory: string, reply: string) => [() => ({ tool: { name: "remember", input: { text: memory, about: "owner" } } }), () => ({ text: reply })];
+
+/** "Keep this one" from the site, then the app's sign-up page as the site sends the browser there; the email it sends. */
+async function keepAndAsk(r: Rig, b: Browser, email: string): Promise<{ link: string; code: string; sentPage: string }> {
+  const kept = await b.demo("/demo/keep", {});
+  assert.equal(kept.status, 200, JSON.stringify(kept.body));
+  const url = new URL(kept.body["url"] as string);
+  assert.equal(url.origin, r.origin, "the app's own sign-up page");
+  assert.equal(url.pathname, "/login");
+  const page = await (await b.go(`${url.pathname}${url.search}`)).text();
+  assert.match(page, /the demo conversation itself is deleted/, "the page says what Keep does, before the address is typed");
+  const fields = formFields(page, "/login")!;
+  const before = r.mail.sent.length;
+  const sent = await b.form("/login", { ...fields, email, tz: "America/Denver" });
+  assert.equal(sent.status, 200);
+  assert.equal(r.mail.sent.length, before + 1, "the sign-up page sent its email");
+  const text = r.mail.sent.at(-1)!.text;
+  return { link: /https?:\/\/\S+/.exec(text)![0], code: /in that same browser: (\d{6})/.exec(text)![1]!, sentPage: await sent.text() };
+}
+
+/** Every byte of every file under `dir`. */
+function filesUnder(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...filesUnder(p));
+    else out.push(p);
+  }
+  return out;
+}
+function holds(files: readonly string[], word: string): string[] {
+  return files.filter((f) => readFileSync(f).includes(Buffer.from(word)));
+}
+
+async function memoryIn(app: App, storeId: string, id: string): Promise<{ body: string; live: boolean } | null> {
+  return app.tenants.withTenant(storeId, {}, (t, server) =>
+    t.serial(async () => {
+      const row = server.counterpart.store.row(id);
+      return row === undefined ? null : { body: row.body, live: row.archived === 0 && row.superseded_by === null };
+    }),
+  );
+}
+
+function demoTables(root: string): Record<string, number> {
+  const db = openDb(join(root, "demo", "demo.sqlite"));
+  try {
+    const out: Record<string, number> = {};
+    for (const t of ["visitors", "lines", "kept", "keeping", "keep_links"]) out[t] = db.get<{ n: number }>(`SELECT count(*) AS n FROM ${t}`)!.n;
+    return out;
+  } finally {
+    db.close();
+  }
+}
+
+describe("Keep this one (DEMO D2)", () => {
+  test("a new address: the link's press moves what it kept into a backed-up account, and nothing of the chat", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    r.model.push(...keepThen("They are learning to play the bandoneon.", `A bandoneon, ${CHAT_REPLIED}! How long have you played?`));
+    const first = await b.say(`My week, ${CHAT_SAID}: I started bandoneon lessons.`);
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    r.model.push(...keepThen("They are moving flats in March.", "A move in March, big change."));
+    const second = await b.say("Also I'm moving flats in March.");
+    const panel = second.body["kept"] as { id: string; text: string }[];
+    assert.equal(panel.length, 2);
+    const bandoneon = panel.find((k) => /bandoneon/.test(k.text))!.id;
+    const flats = panel.find((k) => /flats/.test(k.text))!.id;
+    const accounts = r.app.accounts;
+    const demoId = accounts.peopleOfKind("demo")[0]!.personId;
+    const demoStore = accounts.person(demoId)!.storeId!;
+
+    const { link } = await keepAndAsk(r, b, "keeper@example.com");
+    // While the keep is pending, no turn and no new conversation (nothing writes the store as it moves).
+    const refused = await b.say("One more thing.");
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body["reply"], DEMO_WORDS.keeping);
+    assert.equal((await b.demo("/demo/new", {})).status, 409);
+    assert.equal((await b.demo("/demo/state")).body["keeping"], true);
+
+    const pressed = await pressLink(b, link);
+    assert.equal(pressed.status, 303);
+    assert.equal(pressed.headers.get("location"), "/account?from=demo-moved");
+    const personId = accounts.sessionPerson(b.cookie("cp_session"))!;
+    assert.ok(personId !== null && personId !== demoId);
+    assert.equal(accounts.kindOf(personId), null, "a real account");
+    assert.equal(accounts.attributionOf(personId).source, "demo");
+    const storeId = accounts.person(personId)!.storeId!;
+    // Backed up as every account is: a key, a place in the sidecar's configuration, in liveStoreIds.
+    assert.ok(accounts.liveStoreIds().includes(storeId));
+    assert.ok(r.app.keys!.wrapped(storeId) !== null, "a key");
+    assert.equal(r.app.backups!.inConfig(storeId), true);
+    // The memory the panel listed is in the account's own store; the deleted one isn't.
+    assert.deepEqual(await memoryIn(r.app, storeId, bandoneon), { body: "They are learning to play the bandoneon.", live: true });
+    assert.deepEqual(await memoryIn(r.app, storeId, flats), { body: "They are moving flats in March.", live: true });
+    // The account page says what happened.
+    const page = await (await b.go("/account?from=demo-moved")).text();
+    assert.ok(page.includes(DEMO_KEEP_WORDS.moved.replace(/'/g, "&#39;")), "the line on the account page");
+
+    // NO CHAT TEXT reached the account: not its store (database, WAL, cache), not the control files.
+    const accountFiles = [...filesUnder(tenantDir(join(r.root, "tenants"), storeId)), ...filesUnder(join(r.root, "control"))];
+    assert.ok(accountFiles.length > 0);
+    for (const w of [CHAT_SAID, CHAT_REPLIED]) assert.deepEqual(holds(accountFiles, w), [], w);
+    // The demo is gone: chat text, store, person, kind, its rows; nothing of the chat left in the demo's file.
+    assert.equal(accounts.peopleOfKind("demo").length, 0);
+    assert.equal(accounts.person(demoId), null);
+    assert.equal(accounts.kindOf(demoId), null);
+    assert.equal(existsSync(tenantDir(join(r.root, "tenants"), demoStore)), false);
+    assert.deepEqual(demoTables(r.root), { visitors: 0, lines: 0, kept: 0, keeping: 0, keep_links: 0 });
+    for (const w of [CHAT_SAID, CHAT_REPLIED]) assert.deepEqual(holds(filesUnder(join(r.root, "demo")), w), [], `${w} in demo/`);
+    assert.equal(accounts.dayCounts.get("demo", new Date().toISOString().slice(0, 10), "kept"), 1);
+    // The browser's demo cookie opens nothing now: a fresh visit.
+    assert.equal((await b.demo("/demo/state")).body["visitor"], false);
+  });
+
+  test("an address that has an account: signed in to it by the code, nothing moves, the demo stays, the page says so", async () => {
+    const r = await rig();
+    // The account, made the ordinary way in another browser.
+    const owner = new Browser(r.origin);
+    const login = await (await owner.go("/login")).text();
+    await owner.form("/login", { ...formFields(login, "/login")!, email: "member@example.com" });
+    assert.equal((await pressLink(owner, /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0])).status, 303);
+    const memberId = r.app.accounts.sessionPerson(owner.cookie("cp_session"))!;
+    const memberStore = r.app.accounts.person(memberId)!.storeId!;
+
+    const b = new Browser(r.origin);
+    r.model.push(...keepThen("They grow chillies on a balcony.", "Chillies on a balcony!"));
+    assert.equal((await b.say("I grow chillies on my balcony.")).status, 200);
+    const demoId = r.app.accounts.peopleOfKind("demo")[0]!.personId;
+    const memoryId = (await b.demo("/demo/state")).body["kept"] as { id: string }[];
+    const { code, sentPage } = await keepAndAsk(r, b, "member@example.com");
+    const fields = formFields(sentPage, "/login/code")!;
+    const done = await b.form("/login/code", { ...fields, code });
+    assert.equal(done.status, 303);
+    assert.equal(done.headers.get("location"), "/account?from=demo-left");
+    assert.equal(r.app.accounts.sessionPerson(b.cookie("cp_session")), memberId, "the same account, signed in");
+    assert.equal(await memoryIn(r.app, memberStore, memoryId[0]!.id), null, "nothing moved");
+    assert.equal(r.app.accounts.attributionOf(memberId).source, null, "a member's attribution is untouched");
+    const page = await (await b.go("/account?from=demo-left")).text();
+    assert.ok(page.includes(DEMO_KEEP_WORDS.left.replace(/'/g, "&#39;")));
+    // The demo stays as it was, and talks again (the keep is used up).
+    assert.equal(r.app.accounts.kindOf(demoId), "demo");
+    assert.equal(demoTables(r.root)["lines"], 2);
+    r.model.push(() => ({ text: "Welcome back." }));
+    assert.equal((await b.say("Hello again.")).status, 200);
+  });
+
+  test("Keep while a turn answers is refused, as erase is; then it goes", async () => {
+    let gate: () => void = () => undefined;
+    let waiting: () => void = () => undefined;
+    const reached = new Promise<void>((res) => {
+      waiting = res;
+    });
+    let n = 0;
+    const model = {
+      name: "gated",
+      async create(_req: ModelRequest) {
+        n += 1;
+        if (n === 2) {
+          waiting();
+          await new Promise<void>((res) => {
+            gate = res;
+          });
+        }
+        return { content: [{ type: "text", text: "Mm.", citations: null }] as never, stopReason: "end_turn", usage: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, calls: 1 } };
+      },
+    } as unknown as ScriptedModel;
+    const r = await rig(model);
+    const b = new Browser(r.origin);
+    assert.equal((await b.say("Hello.")).status, 200);
+    const turn = b.say("Still there?");
+    await reached;
+    const refused = await b.demo("/demo/keep", {});
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body["reply"], DEMO_WORDS.busy);
+    gate();
+    assert.equal((await turn).status, 200);
+    assert.equal((await b.demo("/demo/keep", {})).status, 200);
+  });
+
+  test("erase after Keep, before the press: a plain sign-up, nothing moved; two links for one keep: the first moves", async () => {
+    const r = await rig();
+    // One visitor erases between the ask and the press.
+    const a = new Browser(r.origin);
+    r.model.push(...keepThen("They swim in the lake at dawn.", "At dawn, brave."));
+    assert.equal((await a.say("I swim in the lake at dawn.")).status, 200);
+    const lakeId = ((await a.demo("/demo/state")).body["kept"] as { id: string }[])[0]!.id;
+    const asked = await keepAndAsk(r, a, "eraser@example.com");
+    const erased = await a.demo("/demo/erase", {});
+    assert.equal(erased.body["erased"], true);
+    const pressed = await pressLink(a, asked.link);
+    assert.equal(pressed.status, 303);
+    assert.equal(pressed.headers.get("location"), "/account", "a plain sign-up");
+    const fresh = r.app.accounts.sessionPerson(a.cookie("cp_session"))!;
+    assert.equal(await memoryIn(r.app, r.app.accounts.person(fresh)!.storeId!, lakeId), null);
+    assert.equal(r.app.accounts.peopleOfKind("demo").length, 0);
+
+    // Another asks twice (Send again): the first press moves, the second link is a plain sign-in.
+    const b = new Browser(r.origin);
+    r.model.push(...keepThen("They are knitting a scarf for their father.", "A scarf for your dad."));
+    assert.equal((await b.say("I'm knitting a scarf for my dad.")).status, 200);
+    const scarfId = ((await b.demo("/demo/state")).body["kept"] as { id: string }[])[0]!.id;
+    const one = await keepAndAsk(r, b, "twice@example.com");
+    const againForm = one.sentPage.slice(one.sentPage.indexOf('action="/login" class="cp-again"'));
+    const againFields = Object.fromEntries([...againForm.slice(0, againForm.indexOf("</form>")).matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1]!, m[2]!.replace(/&amp;/g, "&")]));
+    assert.equal(againFields["again"], "1");
+    const again = await b.form("/login", againFields);
+    assert.equal(again.status, 200);
+    const second = /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0];
+    assert.notEqual(second, one.link);
+    const firstPress = await pressLink(b, one.link);
+    assert.equal(firstPress.headers.get("location"), "/account?from=demo-moved");
+    const personId = r.app.accounts.sessionPerson(b.cookie("cp_session"))!;
+    assert.ok((await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, scarfId)) !== null);
+    const secondPress = await pressLink(b, second);
+    assert.equal(secondPress.status, 303);
+    assert.equal(secondPress.headers.get("location"), "/account", "a plain sign-in");
+    assert.equal(r.app.accounts.sessionPerson(b.cookie("cp_session")), personId);
+  });
+
+  test("Keep needs a visitor and the site's origin", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    assert.equal((await b.demo("/demo/keep", {})).status, 404);
+    const foreign = await b.go("/demo/keep", { method: "POST", headers: { origin: "https://elsewhere.example", "content-type": "application/json" }, body: "{}" });
+    assert.equal(foreign.status, 403);
+  });
+});
