@@ -120,11 +120,46 @@ describe("P4(i). a yearless day or month asked forward is the coming one when ne
   test("through the tool: \"the zqconference starting January 20\" asked in December finds the coming one", async () => {
     const c = brain();
     seed(c);
-    const coming = c.store.put({ type: "memory", kind: "fact", body: "Zqconference on zqrobotics, starting 2027-01-20 in Denver.", occurredOn: "2027-01-20" });
+    const coming = c.store.put({ type: "memory", kind: "fact", body: "Zqconference on zqrobotics, starting 2027-01-20 in Denver.", eventDate: "2027-01-20" });
     c.store.put({ type: "memory", kind: "fact", body: "Zqconference on zqgardening, 2026-01-20, went well.", occurredOn: "2026-01-20" });
     const got = await facts(server(c), "What is the zqconference starting January 20 about?");
     expect(timeLine(got.answer)).toContain("January 20 → 2027-01-20");
     expect(got.ids[0]).toBe(coming);
+  });
+});
+
+describe("P4(i), fix round: a window still to come that holds nothing shows the best few told before it", () => {
+  test("through the tool: a plan dated by the day it was told (12-10, no reminder date), asked 12-15 about the coming January 20, is found under its own label", async () => {
+    const c = brain();
+    seed(c);
+    const plan = c.store.put({ type: "memory", kind: "fact", body: "Signed up for the zqrobotics zqconference starting January 20 in Denver.", occurredOn: "2026-12-10" });
+    const got = await facts(server(c), "What is the zqconference starting January 20 about?");
+    expect(timeLine(got.answer)).toContain("January 20 → 2027-01-20");
+    expect(got.answer).toContain("Nothing matched inside the time asked.");
+    expect(got.answer).toContain("nothing is dated or due then; the best 1 of 1 told before it (not in the time asked):");
+    expect(got.ids).toEqual([plan]);
+    const row = JSON.parse(c.store.eventLog({ name: "mcp.recall", order: "desc", limit: 1 })[0]?.payload ?? "{}") as Record<string, unknown>;
+    expect(row["time"]).toBe("told-before");
+  });
+
+  test("guard: a reminder due after the window's start is not shown under it", async () => {
+    const c = brain();
+    seed(c);
+    const due = c.store.put({ type: "memory", kind: "fact", body: "Pay the zqconference zqfee.", eventDate: "2027-02-01" });
+    const got = await facts(server(c), "What zqconference zqfee is due on January 20?");
+    expect(timeLine(got.answer)).toContain("→ 2027-01-20");
+    expect(got.answer).not.toContain("told before it");
+    expect(got.ids).not.toContain(due);
+  });
+
+  test("guard: an answer with results is never padded", async () => {
+    const c = brain();
+    seed(c);
+    const inside = c.store.put({ type: "memory", kind: "fact", body: "Zqconference zqrobotics keynote.", eventDate: "2027-01-20" });
+    c.store.put({ type: "memory", kind: "fact", body: "Signed up for the zqrobotics zqconference.", occurredOn: "2026-12-10" });
+    const got = await facts(server(c), "What is the zqconference starting January 20 about?");
+    expect(got.ids[0]).toBe(inside);
+    expect(got.answer).not.toContain("told before it");
   });
 });
 

@@ -3844,5 +3844,8 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   Copies at `~/counterparts-bench/work/om27/om27a-titles/om24-locomo-41mini-titled/`. No-model recall (the bridge's
   search) against an untouched copy (itself 0 of 1,986 changed against the source): 1,916 of 1,986 pages change,
   873 id sets. The answer-only run on those copies is the benchmarks seat's.
+- A shift beside DEL2: the words a cut moves out of the title now live in the chapter's TEXT, so if they quote a
+  memory later deleted they go DEL1's path (the text is cut on its own schedule), not DEL2's cut-the-title-at-once.
+  The rule fires 0 times on the author's store, so this is a weak writer's case only.
 - Not done: the memory deposit door (the review's rule names it too). Memory titles past 150 are 4.1-4.6% on W BEAM
   and 0.0% live; it waits for a reason.

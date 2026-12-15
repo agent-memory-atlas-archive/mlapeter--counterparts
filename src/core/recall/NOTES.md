@@ -2433,12 +2433,15 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
   takes the same rule on its first end, unless a bound word stands in front. A perfect tense looks back whatever
   forward word follows (`PERFECT_ASK`: "the diet I've been on starting January 20"). *Left:* the ungated variant
   (any non-past question) changed nothing more on the replay.
-- **Known trade, for a decision (not built).** A plan the writer dated by the day it was TOLD ("signed up for the
-  conference starting January 20", `occurredOn` 12-10, the weak writer's W5 shape) asked on 12-15: master read
-  2026-01-20, a past window ending before the store's first dated day, so P-E showed the row under "nothing is dated
-  that early"; now the window is 2027-01-20, still to come, the row's date is outside it, and #904's rule shows
-  nothing. A plan with no date, or dated on its own day, is found (tested). A fallback for an empty window still to
-  come is what #904's review turned off on purpose; whether to reopen it is the coordinator's call.
+- **A window still to come that holds nothing (fix round of #1004).** A plan the writer dated by the day it was TOLD
+  ("signed up for the conference starting January 20", `occurredOn` 12-10, no reminder date: the weak writer's W5
+  shape) asked on 12-15 now falls in a window still to come, and its date is outside it; master had found it only
+  because it read last January and P-E fired. Now such a window, stated (no anchor, soft word or clock), with topic
+  words, page 1, holding no match, shows its best `FACTS_FROM_BEFORE_SIZE` told before it under "nothing is dated or
+  due then; the best N of M told before it" (`fromBefore.ahead`, recall event `time: "told-before"`). It never pads an
+  answer with results. A row with a reminder date on or after the window's first day, or a repeat, is never one
+  (`beforeWindow`'s refusal): that was #904's real bug, a reminder due after the window read as an answer, which is
+  why #904 turned the before-block off for windows to come altogether.
 - **(ii) The window after** (`mcp/facts.ts`, `FactsResult.fromBefore.after`). A stated day, range, week or month that
   holds no match and has none before it now shows its best `FACTS_FROM_BEFORE_SIZE` from after it, labelled "nothing
   from the time asked; from after it instead". Bl092 had shown "Nothing matched" over 78 matches all after the window:
@@ -2449,8 +2452,8 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
   information"); on the C store it loses P-E's 3 rows for the same reason.
 - **(iii) Month anchors** (`mcp/facts.ts`, the event anchor). The anchor took the row's `occurred_on` first day, so an
   event dated 2024-05 was 04-29..05-03 while window membership reads the whole month. A month or a range is now all of
-  it ± `FACTS_ANCHOR_DAYS`, and the time line names it ("→ 2024-05"); a day is unchanged, a year-only date is still
-  read as its first day (a whole year is no anchor).
+  it ± `FACTS_ANCHOR_DAYS`, and the time line names it ("→ 2024-05"); a day is unchanged, and a year-only date or a
+  range longer than 31 days is still read as its first day (a season is no anchor; review of #1004).
 - **Replay.** Parser-only, master against this branch, each question at its own asked day: 596 logged live recall
   questions (the owner's transcripts, Denver) 0 changed; LoCoMo 1,986 0; BEAM 400 1 (Bl092). No-model recall (the
   bridge's search, pages to 20 ids) on the OM-24/OM-25 stores: W (gpt-4.1-mini) LoCoMo 4 pages change, all (iii);
