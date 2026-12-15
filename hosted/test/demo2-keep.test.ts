@@ -97,7 +97,10 @@ async function rig(model: ScriptedModel = new ScriptedModel()): Promise<Rig> {
 /** One browser: the site's page talking to `/demo/*` (with the site's Origin) and the app's own pages, one cookie jar. */
 class Browser {
   readonly jar = new Map<string, string>();
-  constructor(private readonly base: string) {}
+  private readonly base: string;
+  constructor(base: string) {
+    this.base = base;
+  }
   cookie(name: string): string | null {
     return this.jar.get(name) ?? null;
   }
@@ -276,6 +279,14 @@ describe("Keep this one (DEMO D2)", () => {
     assert.equal(demoTables(r.root)["lines"], 2);
     r.model.push(() => ({ text: "Welcome back." }));
     assert.equal((await b.say("Hello again.")).status, 200);
+    // A browser signed in to an account still gets the sign-up form for a keep (and, without one, goes on as before).
+    r.model.push(() => ({ text: "Hi." }));
+    assert.equal((await owner.say("Hi there.")).status, 200);
+    assert.equal((await owner.go("/login?r=demo&keep=1")).status, 303, "no keep pending: on to the account");
+    assert.equal((await owner.demo("/demo/keep", {})).status, 200);
+    const form = await owner.go("/login?r=demo&keep=1");
+    assert.equal(form.status, 200);
+    assert.ok(formFields(await form.text(), "/login") !== null);
   });
 
   test("Keep while a turn answers is refused, as erase is; then it goes", async () => {

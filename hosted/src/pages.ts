@@ -1129,8 +1129,10 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
     }
     if (p === "/login" && req.method === "GET") {
       const browser = browserOf(req, res);
+      // DEMO D2: a demo's "Keep this one" gets the form even here, so someone signed in to another account can keep it.
+      const keeping = url.searchParams.get("keep") === "1" && opts.keep?.pending(req) != null;
       const signedIn = personOf(req);
-      if (signedIn !== null) {
+      if (signedIn !== null && !keeping) {
         redirect(res, await landing(signedIn, safeNext(url.searchParams.get("next"))));
         return true;
       }
@@ -1159,7 +1161,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       }
       // DEMO D2: a visitor who pressed "Keep this one" is told, before they type, what happens either way (the same
       // words for every address: nothing here says whether one has an account).
-      if (notice === "" && opts.keep?.pending(req) != null) notice = DEMO_KEEP_LOGIN_WORDS;
+      if (notice === "" && keeping) notice = DEMO_KEEP_LOGIN_WORDS;
       loginForm(res, browser, next, 200, notice, from, "", signUpHeading(req, from), inviteField(q.get("invite") === "1", next));
       return true;
     }
