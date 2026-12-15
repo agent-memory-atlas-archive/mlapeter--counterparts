@@ -611,8 +611,10 @@ export function startNewStore(server: McpServer): void {
   beginNewInstall(store, { dreaming: false });
   // THE STARTER MEMORIES (S1, `src/core/told.ts`), in hosted's words: this
   // host's store knows it is hosted, and Claude Code connected here reads the
-  // same store, so it gets the same set.
-  plantTold(store, "hosted");
+  // same store, so it gets the same set. The factual ones only (DIR3b, O10):
+  // how the memory works, seeing, deleting and taking it; not the four that
+  // guide behaviour (`told.ts#GUIDANCE_TITLES`). An account that exists keeps its own.
+  plantTold(store, "hosted", { factualOnly: true });
 }
 
 /** The environment keys a worker child may inherit, beyond the `COUNTERPARTS_*` the plan pinned. */
