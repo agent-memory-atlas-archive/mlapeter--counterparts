@@ -1457,12 +1457,13 @@ before EM1 deploys.
   (claude.ai's included) with no site visit. A site visit whose tab storage failed, and every account from before SA1
   (11-17), read as not through the site: harmless, the pointer is true for them too.
 - **The Allow page's pointer replaces BACK1's line** for those sign-ups (they have no Counterparts page to go back to),
-  only on a first connect from claude.ai (`connectionKind` "claude", not Claude Code). A non-site ChatGPT or Gemini
-  first connect gets no line now: the instructions block and the plugin are claude.ai's, and BACK1's line was false
-  for them. Links open in a new tab so the pending sign-in stays put.
+  only on a first connect from claude.ai (`connectionKind` "claude", not Claude Code). ChatGPT and Gemini keep BACK1's
+  line whatever the sign-up (the pointers are claude.ai's). Links open in a new tab so the pending sign-in stays put.
 - **The plugin line shows only when the account page would offer the download** (`app.ts#pluginOffered`: the same
   locks as `hooksPluginZip`), so it never points at a button that isn't there.
-- **The welcome breaks WARM1's one-link note for directory sign-ups only** (the brief asked for both pointers); a site
-  sign-up's welcome is byte for byte as before (`dir3-directory-prep.test.ts`).
+- **The welcome's lines need both: not through the site, and the sign-up made inside a claude.ai connect** (`next` is
+  its Allow page; `oauth.ts#pendingClaudeAi`, read in `pages.ts#signIn`). A plain /login sign-up keeps WARM1's
+  AI-neutral note. This breaks WARM1's one-link note for directory sign-ups only (the brief asked for both pointers);
+  every other welcome is byte for byte as before (`dir3-directory-prep.test.ts`).
 - **Not verified live:** whether claude.ai's directory connect arrives with any attribution at all (expected none),
   and whether a sign-up started inside claude.ai's Connect reaches /login with a Referer.
