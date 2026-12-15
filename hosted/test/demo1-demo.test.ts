@@ -32,7 +32,7 @@ import type { DemoOptions } from "../src/demo.js";
 import { memoryMailer, memoryObjectStore } from "../src/egress.js";
 import { funnelCommand } from "../src/funnel.js";
 import { EnvKeyWrapper } from "../src/keys.js";
-import { ScriptedModel } from "../src/model.js";
+import { AnthropicModel, ScriptedModel } from "../src/model.js";
 import type { ModelRequest } from "../src/model.js";
 import { storeBytes } from "../src/limits.js";
 import { signupsCommand } from "../src/signups.js";
@@ -465,5 +465,26 @@ describe("the demo's doors (DEMO D1)", () => {
     const erased = await v.go("/demo/erase", { method: "POST", body: {} });
     assert.equal(erased.body["erased"], true);
     assert.ok(![...objects.objects.keys()].some((k) => k.includes(storeId)), "no tombstone object either");
+  });
+});
+
+/**
+ * ONE LIVE SMOKE, OFF unless `DEMO_LIVE_SMOKE=1` and `DEMO_ANTHROPIC_API_KEY` are both set in the shell that runs it
+ * (never in CI): a real visit on the real model, a kept memory, a new conversation that greets from it. It spends a
+ * few cents from the demo's workspace. Prints nothing of the key; asserts shape, not words.
+ */
+const live = process.env["DEMO_LIVE_SMOKE"] === "1" && (process.env["DEMO_ANTHROPIC_API_KEY"] ?? "") !== "";
+if (live) describe("the demo on the live model (DEMO_LIVE_SMOKE=1)", () => {
+  test("a visit, then a new conversation from memory", async () => {
+    const model = new AnthropicModel({ apiKey: process.env["DEMO_ANTHROPIC_API_KEY"] ?? "" });
+    const r = await rig({ model: model as unknown as ScriptedModel, demo: { safetyModel: "claude-haiku-5-5" } });
+    const v = new Visitor(r);
+    const first = await v.say("Hi! This Saturday I'm finally visiting my sister Odile in Lyon; I haven't seen her since spring.");
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.ok(String(first.body["reply"]).length > 0);
+    assert.ok((first.body["kept"] as unknown[]).length >= 1, "it kept something");
+    const fresh = await v.go("/demo/new", { method: "POST", body: {} });
+    assert.equal(fresh.status, 200, JSON.stringify(fresh.body));
+    process.stdout.write(`[live smoke] opener: ${String(fresh.body["opener"])}\n[live smoke] spent: $${(r.app.accounts.spend.row("demo", "2026-12-15").spent / 1e6).toFixed(4)}\n`);
   });
 });
