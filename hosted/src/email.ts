@@ -13,6 +13,7 @@
  * Every email keeps its plain text beside this. Pure: it builds a string and sends nothing (egress stays in
  * `egress.ts`). Everything put into HTML goes through `escapeHtml`.
  */
+import { DIRECTORY_SETUP_URL, DIRECTORY_WORDS, pluginStepUrl } from "./directory-arrival.js";
 import { escapeHtml as esc } from "./web.js";
 
 /** Paper's light tokens (the site's --p-*), as email clients need them: literal colours. */
@@ -255,7 +256,17 @@ function accountOf(origin: string): string {
  * person's "stop these emails" link (`unsubscribe.ts#UnsubscribeTokens.url`), required: the welcome needs it most,
  * since the one reminder is the only other email.
  */
-export function welcomeMail(origin: string, unsubscribe: string): { subject: string; text: string; html: string } {
+export function welcomeMail(origin: string, unsubscribe: string, directory?: { readonly plugin: boolean }): { subject: string; text: string; html: string } {
+  // DIR3 (12-15): a sign-up that didn't come through the site (`directory-arrival.ts`) also gets where the
+  // instructions block is and, when it's offered to them, the plugin: one line each, after the button. That breaks
+  // WARM1's one-link note for them only; a site sign-up's welcome is as it was, byte for byte.
+  const pointer: Para[] =
+    directory === undefined
+      ? []
+      : [
+          [`${DIRECTORY_WORDS.instructions} `, { link: DIRECTORY_SETUP_URL }],
+          ...(directory.plugin ? [[`${DIRECTORY_WORDS.plugin} `, { link: pluginStepUrl(origin) }] as Para] : []),
+        ];
   return note({
     subject: "Welcome to Counterparts",
     preheader: "A few short steps to connect it to the AI you use.",
@@ -264,6 +275,7 @@ export function welcomeMail(origin: string, unsubscribe: string): { subject: str
       ["Hi,"],
       ["Thanks for signing up for Counterparts. Your memory is ready. Connecting it to the AI you use takes a few short steps, and your account page walks you through each one, for claude.ai, ChatGPT or Gemini (beta):"],
       [{ link: accountOf(origin), button: "Connect your AI" }],
+      ...pointer,
       ["If anything gets stuck, just reply to this email."],
     ],
     sign: SIGN,

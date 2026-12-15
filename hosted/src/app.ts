@@ -448,6 +448,8 @@ export function createApp(opts: AppOptions): App {
           publicOrigin,
           unsubscribeUrl: (personId, email) => unsubscribeTokens.url(publicOrigin, personId, email),
           connected: (personId) => (oauth?.store.grantsOf(personId).length ?? 0) > 0,
+          // DIR3: bound late, as `pluginOffered` is made with the plugin's switches below.
+          pluginOffered: (personId) => pluginOffered(personId),
           onFailed: (which, storeId) => opts.onEvent?.(`mail.${which}.failed`, storeId === null ? "none" : storeTag(storeId)),
         })
       : null;
@@ -527,6 +529,8 @@ export function createApp(opts: AppOptions): App {
 
   // PLG1-Q1: who is offered the plugin download (everyone the switch allows, unless `hooksPluginOnly` names them).
   const pluginFor = pluginAllowlist(opts.hooksPluginOnly, (personId) => accounts.person(personId)?.email ?? null);
+  // DIR3: whether the account page offers this person the plugin's download: the same locks as `hooksPluginZip`.
+  const pluginOffered = (personId: string): boolean => opts.hooksDoor === true && opts.hooksPluginDownload === true && cloudPluginPresent() && pluginFor(personId);
   const pages = accountPages({
     accounts,
     mailer: opts.mailer,
@@ -602,6 +606,7 @@ export function createApp(opts: AppOptions): App {
     publicOrigin,
     accounts,
     pages,
+    pluginOffered,
     storePath: join(opts.dataRoot, "control", "oauth.sqlite"),
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
     ...(opts.cookieKeys === undefined ? {} : { cookieKeys: opts.cookieKeys }),

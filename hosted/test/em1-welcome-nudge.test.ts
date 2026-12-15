@@ -111,7 +111,8 @@ describe("EM1: the welcome", () => {
     const browser = new Browser(r.origin);
     const form = await (await browser.go("/login?next=/account")).text();
     const csrf = /name="csrf" value="([^"]+)"/.exec(form)![1]!;
-    await browser.form("/login", { csrf, email: "new@example.com", invite: r.app.accounts.createInvite().code, tz: "UTC", next: "/account" });
+    // A site sign-up (the site sends `land` on its links to /login): the welcome as it was (DIR3 changes it only for the rest).
+    await browser.form("/login", { csrf, email: "new@example.com", invite: r.app.accounts.createInvite().code, tz: "UTC", next: "/account", land: "/claude-ai/" });
     await settle();
     // Only the sign-in link so far: the welcome waits for the account to exist.
     assert.deepEqual(

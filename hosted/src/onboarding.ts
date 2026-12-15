@@ -18,6 +18,7 @@
  */
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
+import { cameThroughSite } from "./directory-arrival.js";
 import { SUPPORT_REPLY_TO, nudgeMail, welcomeMail } from "./email.js";
 import { unsubscribeHeaders } from "./unsubscribe.js";
 
@@ -31,6 +32,8 @@ export interface OnboardingOptions {
   readonly connected: (personId: string) => boolean;
   /** A send that failed, by the person's store (the caller tags it); never the address. */
   readonly onFailed?: (which: "welcome" | "nudge", storeId: string | null) => void;
+  /** DIR3: is the claude.ai plugin's download offered to this person? Absent: no. */
+  readonly pluginOffered?: (personId: string) => boolean;
 }
 
 export interface Onboarding {
@@ -69,7 +72,9 @@ export function onboarding(opts: OnboardingOptions): Onboarding {
     async welcome(personId: string): Promise<void> {
       try {
         if (!accounts.claimWelcome(personId)) return;
-        if (!(await send(personId, welcomeMail))) failed("welcome", personId);
+        // DIR3: a sign-up that didn't come through the site gets the instructions' and the plugin's lines too.
+        const directory = cameThroughSite(accounts.attributionOf(personId)) ? undefined : { plugin: opts.pluginOffered?.(personId) === true };
+        if (!(await send(personId, (origin, stop) => welcomeMail(origin, stop, directory)))) failed("welcome", personId);
       } catch {
         failed("welcome", personId);
       }

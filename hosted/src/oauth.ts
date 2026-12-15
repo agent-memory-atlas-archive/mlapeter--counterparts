@@ -31,6 +31,7 @@ import type { Accounts } from "./accounts.js";
 import { cimdFetch } from "./egress.js";
 import type { CimdFetch } from "./egress.js";
 import { QUOTA_CONTACT } from "./limits.js";
+import { DIRECTORY_SETUP_URL, DIRECTORY_WORDS, cameThroughSite, pluginStepUrl } from "./directory-arrival.js";
 import { foxHtml } from "./fox.js";
 import { OidcStore } from "./oauth-adapter.js";
 import type { ConnectionView, Pages } from "./pages.js";
@@ -77,6 +78,8 @@ export interface OAuthOptions {
    * error. The listener reads its class and `error` code only (`errors.ts`), never its description. A throw is swallowed.
    */
   readonly onError?: (event: string, err: unknown) => void;
+  /** DIR3: is the claude.ai plugin's download offered to this person (`AppOptions.hooksPluginDownload`)? Absent: no. */
+  readonly pluginOffered?: (personId: string) => boolean;
 }
 
 export interface OAuth {
@@ -635,8 +638,19 @@ export function createOAuth(opts: OAuthOptions): OAuth {
       // from (its steps are still open there). Not for Claude Code (no steps page), not for an app we don't know, and not
       // for someone with a live connection (a Reconnect or another AI: /account is then the connected view, no steps).
       // No link: the person's own tab is where the steps are, and /account would not show them.
-      const firstConnect = connectionKind(client.clientId, client.redirectUris ?? []) !== undefined && client.clientId !== CLAUDE_CODE_CLIENT_ID && !store.grantsOf(personId).some((g) => store.grantActive(g.id));
-      const comeBack = firstConnect ? `<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>\n` : "";
+      const kind = connectionKind(client.clientId, client.redirectUris ?? []);
+      const firstConnect = kind !== undefined && client.clientId !== CLAUDE_CODE_CLIENT_ID && !store.grantsOf(personId).some((g) => store.grantActive(g.id));
+      // DIR3 (12-15): someone who signed up without the site (Claude's connectors directory) has no Counterparts
+      // page to go back to. For claude.ai they get where the instructions block is and, when it's offered to them,
+      // the plugin, one line each, opening in a new tab so this sign-in stays put. A site sign-up: as BACK1 was.
+      const fromSite = cameThroughSite(accounts.attributionOf(personId));
+      const newTab = 'target="_blank" rel="noopener"';
+      const pointer =
+        kind === "claude"
+          ? `<p>${escapeHtml(DIRECTORY_WORDS.instructions)} <a href="${escapeHtml(DIRECTORY_SETUP_URL)}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.instructionsLink)}</a></p>\n` +
+            (opts.pluginOffered?.(personId) === true ? `<p class="muted">${escapeHtml(DIRECTORY_WORDS.plugin)} <a href="${escapeHtml(pluginStepUrl(origin))}" ${newTab}>${escapeHtml(DIRECTORY_WORDS.pluginLink)}</a></p>\n` : "")
+          : "";
+      const comeBack = !firstConnect ? "" : fromSite ? `<p>After you click <strong>Allow</strong>, go back to the Counterparts page you came from for the next steps.</p>\n` : pointer;
       page(res, 200, {
         title: "Allow access",
         body: `<h1>Connect ${escapeHtml(label)} to your memory?</h1>
