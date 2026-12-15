@@ -544,11 +544,12 @@ export function createApp(opts: AppOptions): App {
     },
     // ACC2: the app a pending sign-in is for, for "Use a different email"'s sign-in line.
     pendingLabel: (uid: string): Promise<string | null> => oauth?.pendingLabel(uid) ?? Promise.resolve(null),
+    pendingClaudeAi: (uid: string): Promise<boolean> => oauth?.pendingClaudeAi(uid) ?? Promise.resolve(false),
     ...(backups === null ? {} : { onSignup: (_personId: string, storeId: string) => backups.ensureStore(storeId) }),
     // AL1: a new account may cross a spots threshold. Not awaited: an alert never delays a sign-up.
     ...(alerts === null ? {} : { onCreated: () => void alerts.check() }),
     // EM1: the welcome, once, after the sign-up's first sign-in. Not awaited: it never delays the page.
-    ...(onboard === null ? {} : { onWelcome: (personId: string) => void onboard.welcome(personId) }),
+    ...(onboard === null ? {} : { onWelcome: (personId: string, how: { readonly claudeAiConnect: boolean }) => void onboard.welcome(personId, how) }),
     exportStore,
     exportReadable,
     ...(opts.moveIn === true

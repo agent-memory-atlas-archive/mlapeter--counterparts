@@ -21,7 +21,7 @@ import { SETUP_URL } from "../src/pages.js";
 import { DOOR_WORDS } from "../src/server.js";
 import { escapeHtml } from "../src/web.js";
 import { pressLink, rpc, tempRoot } from "./helpers.js";
-import { Browser, CALLBACK, bearer, connect, csrfOf, insecure, rig } from "./oauth-rig.js";
+import { Browser, CALLBACK, bearer, connect, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
 const CLAUDE_AI_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
@@ -149,6 +149,23 @@ describe("DIR3 B1: someone who arrives from the directory", () => {
     assert.ok(!site.text.includes(DIRECTORY_SETUP_URL) && !site.text.includes("#plugin"));
   });
 
+  test("a plain sign-up outside a claude.ai connect (no site, no connect): the welcome as it was, AI-neutral", async () => {
+    const r = await open(PLUGIN_ON);
+    await signInByLink(r, new Browser(r.origin), "plain@example.com", r.app.accounts.createInvite().code, "/account");
+    await settle();
+    const m = r.mail.sent.find((x) => x.subject === WELCOME)!;
+    const before = welcomeMail(r.origin, /Stop them: (\S+)/.exec(m.text)![1]!);
+    assert.equal(m.text, before.text);
+    assert.equal(m.html, before.html);
+  });
+
+  test("the plugin line's target: the unconnected account page has the plugin step's anchor when the download is on", async () => {
+    const r = await open(PLUGIN_ON);
+    const b = new Browser(r.origin);
+    await allowPage(r, b, "anchor@example.com", null);
+    assert.ok((await (await b.go("/account")).text()).includes(`id="plugin"`));
+  });
+
   test("welcome without the plugin on: the instructions' line only", async () => {
     const r = await open();
     await allowPage(r, new Browser(r.origin), "dir-noplug@example.com", null);
@@ -176,7 +193,7 @@ describe("DIR3 A: what a reviewer reads, through /mcp as claude.ai", () => {
     const destructive = tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name).sort();
     assert.deepEqual(destructive, ["delete_memory", "dream", "reflect", "scope", "self_page"]);
     // The dated ceiling (`test/claude-ai-surface.test.ts`): 31,591 B on master before DIR3.
-    assert.ok(Buffer.byteLength(JSON.stringify({ tools }), "utf8") <= 30_809);
+    assert.ok(Buffer.byteLength(JSON.stringify({ tools }), "utf8") <= 30_786);
 
     // A dream launch's `how`: what `prompt` is and what the hand-back carries, not "Follow `prompt` yourself".
     const session = String(((await rpc(url, "tools/call", { name: "wake", arguments: {} }, bearer(c.access))).body["result"] as { structuredContent: Record<string, unknown> }).structuredContent["session"]);

@@ -1941,8 +1941,10 @@ function withClaudeAiSession(spec: ToolSpec): ToolSpec {
  * it runs the night.
  * The every-host words — "the day's dream line", "a background agent", "Do
  * NOT run the dream yourself in this conversation" — would fight the
- * routine's own prompt. A replaced negative still says "Do NOT", and the
- * list is chosen by the server's host (`toolListFor`), never a client's name.
+ * routine's own prompt. The list is chosen by the server's host
+ * (`toolListFor`), never a client's name. Since DIR3 (2026-12-15) every
+ * negative here is a fact about the tool, not a "Do NOT" (the directory's
+ * review criteria: describe what the tool does, don't tell Claude how to behave).
  */
 export const CLAUDE_AI_WORDS: Readonly<
   Partial<Record<ToolName, { readonly summary?: string; readonly admission?: string; readonly negativeExamples?: readonly string[] }>>
@@ -2305,7 +2307,7 @@ export const CLAUDE_AI_DELETE: ToolSpec = {
   annotations: annotate("Delete a memory", { readOnly: false, destructive: true }),
   summary: `Delete one memory the person asks you to delete. It is hidden at once and erased for good after 24 hours; until then \`undo: true\` brings it back, and recall "${DELETED_HANDLE}" lists what waits to be erased.`,
   admission:
-    "Only when the person asks to delete a memory: pass its id (one shown in this conversation) after saying which memory it is; if more than one could be meant, ask first. Tell them what the result says.",
+    "When the person asks to delete a memory: by the id of one shown in this conversation, once it is clear which memory they mean. The result says what was done, in words for them.",
   // DIR3: facts about the tool, not orders.
   negativeExamples: [
     "It deletes only what the person asked to delete, never to tidy up: unused memories fade on their own.",

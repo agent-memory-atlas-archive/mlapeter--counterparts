@@ -38,7 +38,7 @@ export interface OnboardingOptions {
 
 export interface Onboarding {
   /** A sign-up just made this person: the welcome, once. Not awaited by the page; never rejects. */
-  welcome(personId: string): Promise<void>;
+  welcome(personId: string, how?: { readonly claudeAiConnect: boolean }): Promise<void>;
   /** The timer's pass: every nudge now due, within the hour's cap. Resolves to how many were sent. Never rejects. */
   sweep(): Promise<number>;
 }
@@ -69,11 +69,12 @@ export function onboarding(opts: OnboardingOptions): Onboarding {
   };
   let sweeping = false;
   return {
-    async welcome(personId: string): Promise<void> {
+    async welcome(personId: string, how?: { readonly claudeAiConnect: boolean }): Promise<void> {
       try {
         if (!accounts.claimWelcome(personId)) return;
-        // DIR3: a sign-up that didn't come through the site gets the instructions' and the plugin's lines too.
-        const directory = cameThroughSite(accounts.attributionOf(personId)) ? undefined : { plugin: opts.pluginOffered?.(personId) === true };
+        // DIR3: a sign-up made inside a claude.ai connect that didn't come through the site (a directory arrival)
+        // gets the instructions' and the plugin's lines too. Any other welcome is as it was (WARM1: AI-neutral).
+        const directory = how?.claudeAiConnect === true && !cameThroughSite(accounts.attributionOf(personId)) ? { plugin: opts.pluginOffered?.(personId) === true } : undefined;
         if (!(await send(personId, (origin, stop) => welcomeMail(origin, stop, directory)))) failed("welcome", personId);
       } catch {
         failed("welcome", personId);

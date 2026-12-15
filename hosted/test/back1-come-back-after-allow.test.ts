@@ -185,7 +185,8 @@ describe("BACK1: come back after Allow", () => {
   test("the Allow page, first connect from ChatGPT: the line", async () => {
     const r = await open();
     r.cimd.set(CHATGPT.client_id, CHATGPT);
-    const html = await allowHtml(r, new Browser(r.origin), { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0]!, email: "gpt@example.com", invite: r.app.accounts.createInvite().code });
+    // No site sign-up (`land`): a ChatGPT connect keeps the line all the same (DIR3 changes claude.ai's only).
+    const html = await allowHtml(r, new Browser(r.origin), { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0]!, email: "gpt@example.com", invite: r.app.accounts.createInvite().code, land: null });
     assert.ok(html.includes(LINE));
   });
 

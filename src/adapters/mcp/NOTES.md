@@ -2736,4 +2736,4 @@ consent lines stay as facts ("A dream starts on the person's word…"). `CLAUDE_
 "without narrating the steps" is gone (O6). The night still runs first on auto ("Run it now, before you reply"):
 whether claude.ai still runs it with these words is a live check, not tested here. Desktop's `how`s
 (`DESKTOP_*_LAUNCH_HOW`) and every other host's words are unchanged. The hosted server serves every client
-(ChatGPT, Gemini) under `CLAUDE_AI_HOST`, so they read the same words. tools/list as claude.ai: 31,591 → 30,809 B (master with FR2).
+(ChatGPT, Gemini) under `CLAUDE_AI_HOST`, so they read the same words. tools/list as claude.ai: 31,591 → 30,786 B (master with FR2).

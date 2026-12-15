@@ -496,9 +496,9 @@ describe("4. the tool words for chat", () => {
     // session_end's entry eventDate carries the dated-obligation rule; `remind` plain only for what they said),
     // 31,490 B on 2026-12-10 (DEL1: delete_memory's `now`, "remove it now"),
     // 31,591 B on 2026-12-15 (FR2 part A: session_end's rated item `lineEnough`, "the line alone was enough"),
-    // 30,809 B on 2026-12-15 (DIR3: the "Do NOT" lines said as shorter facts, remember's reading sentence softer).
+    // 30,786 B on 2026-12-15 (DIR3: the "Do NOT" lines said as shorter facts, remember's reading sentence softer).
     // A ceiling at the size, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_809);
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_786);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));
