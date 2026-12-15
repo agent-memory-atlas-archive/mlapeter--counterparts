@@ -1,8 +1,10 @@
 # Is app.counterparts.ai up? A look from outside, every 15 minutes (UP1, 2026-12-15).
 # The server's own alerts (AL1, ERR1: docs/hosted/RUNBOOK.md "Alerts to you", "Errors")
 # can't say it's down when it's down; this can. It curls /readyz and fails unless
-# "ready" is true and every check is "ok" (so stale backups fail it too), after three
-# tries 30 seconds apart. A failed scheduled run is emailed by GitHub to whoever last
+# "ready" is true and every check is "ok", after five tries 45 seconds apart (a deploy's
+# restart takes about a minute). Stricter than the server, on purpose: it counts "off"
+# (keys or backups not configured) as ready, and on prod that is drift; stale backups
+# fail it too. A failed scheduled run is emailed by GitHub to whoever last
 # changed this file's schedule. GitHub may start a scheduled run late (minutes, more
 # under load) or, on a repo with no commits for 60 days, turn the schedule off.
 # The logs are public: /readyz says only ok/not ok per check, nothing about anyone.
@@ -12,6 +14,10 @@ on:
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      url:
+        description: 'Address to check (a bad one tests that the failure email arrives)'
+        default: 'https://app.counterparts.ai/readyz'
 
 permissions: {}
 
@@ -24,15 +30,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: app.counterparts.ai/readyz
+      - name: readyz
+        env:
+          URL: ${{ inputs.url || 'https://app.counterparts.ai/readyz' }}
         run: |
-          for i in 1 2 3; do
-            body=$(curl -sS --max-time 20 https://app.counterparts.ai/readyz || true)
-            if printf '%s' "$body" | jq -e '.ready == true and ([.checks[]] | all(. == "ok"))' >/dev/null 2>&1; then
-              echo "ok: $body"; exit 0
+          for i in 1 2 3 4 5; do
+            body=$(curl -sS --max-time 20 "$URL" || true)
+            if printf '%s' "$body" | jq -e '.ready == true and (.checks | length > 0) and ([.checks[]] | all(. == "ok"))' >/dev/null 2>&1; then
+              echo "ok: ${body:0:300}"; exit 0
             fi
-            echo "try $i: ${body:-no answer}"
-            [ "$i" -lt 3 ] && sleep 30
+            echo "try $i: ${body:0:300}"
+            [ "$i" -lt 5 ] && sleep 45
           done
-          echo "::error::app.counterparts.ai/readyz not ready after 3 tries"
+          echo "::error::$URL not ready after 5 tries"
           exit 1
