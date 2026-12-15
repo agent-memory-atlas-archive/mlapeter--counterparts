@@ -591,6 +591,14 @@ export function reflectLaunchHowFor(host: string): string {
  * and the daily snapshots on this computer hold it until they rotate out
  * (14 kept, `adapters/snapshots.ts`).
  */
+/**
+ * WHAT WAS SHOWN BEFORE THE DELETE (DEL2, 2026-12-15): on claude.ai the model
+ * read the wake's "Where this folder stands" line naming the memory, deleted
+ * it, and told the person the listing stayed. The line it read was the old
+ * one; the next wake's leaves it out. Said on every delete.
+ */
+export const SHOWN_BEFORE_NOTE = "Lines shown earlier in this conversation that named it are from before the delete; the wake and recall no longer show this memory.";
+
 export function deletedNote(title: string, erasedBy: "hosted" | "local"): string {
   return erasedBy === "hosted"
     ? `Deleted: "${title}". It's hidden now and erased in 24 hours; say "undo that" before then to bring it back. Our backups let go of it within about a day of the erase, so it's gone from our backups within about two days. Our hosting provider also keeps short-term snapshots of its disks for its own recovery, and rotates them on its own schedule.`

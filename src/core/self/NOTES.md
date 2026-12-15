@@ -3768,3 +3768,57 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   - Below `MIN_WORD_STORE` the answer says only citations were looked for
     (`CITATIONS_ONLY_NOTE`). The console says it only beside a found place, so its scripted
     block stays byte for byte for a memory nothing mentions.
+
+## DEL2 — a delete reaches the listing (2026-12-15)
+
+- **The finding (claude.ai, hosted 2bf38aa9, DIR3 step 4).** After `delete_memory` the model said
+  "Counterparts still has a listing for the earlier test chat, titled 'Prefers morning flights'".
+  Reproduced through claude.ai's doors in a temp store. The listing is the wake's "Where this
+  folder stands" line, with two shapes. Which one was live is not confirmed: the check's notes
+  show chat A saving two memories and no `chapter` call, which points to the first.
+  - Chat A wrote no chapter: the line names the session's newest memory
+    (`counterpart.ts#laterHere`). That already skips denied ids, so after the delete's republish
+    the line is clean. The model was quoting the wake it read before the delete, so every delete's
+    answer now says so (`server-words.ts#SHOWN_BEFORE_NOTE`).
+  - Chat A wrote a chapter titled after the memory: the title is stored on the episode (and on its
+    summary, `summaries.ts#summaryTitle`). DEL1 never looked at titles, or at the journal's own
+    text, and found nothing by words below `MIN_WORD_STORE` (every new store). The title and the
+    chapter's first sentence stayed in the wake, in recall's `[journal]` rows and meaning arc, and
+    in the `handoffs` handle's `sinceNewest`.
+- **Titles are names, cut at once** (`deleted-titles.ts`). This is the coordinator's reading of
+  Mike's #137 ruling for DEL2: mechanical text may go at once, and prose stays DEL1's. The match
+  is exact or near-exact (normalized), so it works in a store of any size. Episodes and chapter
+  summaries only, never another memory. The cut is a `revise` (`TITLE_CUT_REASON`), so undo
+  restores the title from the version it kept, unless something retitled the row since. The
+  record (`TITLE_CUTS_KEY`) holds ids only. The cut, its restore and a journal's sentence cut
+  leave `updated_at` alone (`revise`'s `touch: false`), so a chapter written days ago doesn't
+  read as written today.
+- **The journal's text is a DEL1 place now** (`Mentions.chapters`). It is told in the answer, left
+  out of the wake's chapter lines (`chaptersBySession`'s `shown`), recall (facts' `read`,
+  meaning's `episodeIndex`, by id through `shownBody`) and day's end's journal
+  (`slices.ts#dayJournal`, so the night can't write it back), and cut on "remove it now" or at
+  night. Headings stay. A journal cut to no sentence is blanked and archived.
+- **Found by its quoted title too** (`mentionMatcher`): a sentence holding the memory's title as
+  a phrase (three words and 15 characters at least) mentions it, in a store of any size. The young
+  store's note says "cite it or quote its title".
+- **Recall's "earlier:" lines** skip every version up to the last cut. A cut's version holds the
+  words it took. This was DEL1's gap too, for a summary read after its cut.
+- **Fix round (review of #1003).**
+  - A chapter whose title a delete cut is listed as "untitled chapter" (epi_…), with no first
+    sentence (`UNTITLED_CHAPTER`, `chaptersBySession`'s `untitled`), until an undo drops the
+    record. Its first words may say what the memory said in other words, which no matcher finds.
+  - `SHOWN_BEFORE_NOTE` promises only that the wake and recall no longer show the memory.
+  - A deleted chapter or chapter summary cuts no titles and matches no sentence by its title. Its
+    title is the episode's, shared with its siblings (2.4 sibling titles on average on a live
+    copy, 30 at most).
+  - Title thresholds are 3 words and 15 characters in both files.
+  - `normTitle` folds one final "s" off words of four letters or more.
+  - A memory with no title of its own cuts no titles (no first-line fallback).
+- **Left, named:** a journal sentence that says what the memory said in other words is not
+  found in a young store, and stays in recall's journal rows until the writer rewrites it. The
+  wake doesn't show it: a chapter whose title was cut has no excerpt. The version-row displays
+  (`dashboard/browse.ts:281`, `dashboard/web/views/memory.ts:485`, `cli/export.ts:283`) still
+  show a cut's old title and words. These are the owner's surfaces, and fixing them is a
+  follow-up. Recall by words still ranks the journal by the hidden words (it shows the
+  row without them). Earlier versions keep the old title and words until they age out, as DEL1's
+  cuts do. The console's `remove --confirm` (no hold) cuts no titles yet.

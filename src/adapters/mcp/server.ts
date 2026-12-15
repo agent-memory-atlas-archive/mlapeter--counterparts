@@ -279,6 +279,7 @@ import type { TranscriptsOption } from "./transcripts.js";
 import { MANUAL_HANDLE, MANUAL_PATH, findSection, installedManual, manualAsk, manualIndexText } from "./manual.js";
 import { DELETED_HANDLE, heldList, heldWakeLine, holdForRemoval, releaseHold, removalRefusal } from "../../core/removal-hold.js";
 import { mentionCount, mentionPlaces, mentionWords, undoMentionWords } from "../../core/self/mentions.js";
+import { titleCutWords } from "../../core/self/deleted-titles.js";
 import { SET_DOWN_HANDLE, lineOnPage, preparePage, readSetDowns } from "../../core/self/set-down.js";
 import { nominateStory } from "../../core/self/stories.js";
 import { SET_DOWN_LIMITS } from "../../core/self/tunables.js";
@@ -309,6 +310,7 @@ import {
   TITLE_ASKED_NOTE,
   chatWordsFor,
   claudeAiInstructions,
+  SHOWN_BEFORE_NOTE,
   deletedNote,
   claudeAiNightLine,
   NO_CHAIN_NIGHT_LINE,
@@ -2403,9 +2405,12 @@ export class McpServer {
         this.dropHeldNotice(id);
         // WHAT WAS WRITTEN ABOUT IT (DEL1): the wake shows those sentences again; what was cut stays cut, and says so.
         const said = undoMentionWords(this.counterpart.dropMentionsOf(id));
+        // THE TITLES THE DELETE TOOK OFF (DEL2) come back: that cut was the delete's own, not one asked for.
+        const titles = this.counterpart.restoreTitlesOf(id);
         // Back in the wake at the next turn-end's render (WS1): nothing was shown that should not be.
         markWakeBehind(store, "removal");
-        return { ok: true, reason: out.reason, id, title: out.title, note: `Back: "${out.title}" is a memory again, as it was.${said === null ? "" : ` ${said}`}` };
+        const back = titles === 0 ? "" : " Its title is back on what was named after it.";
+        return { ok: true, reason: out.reason, id, title: out.title, note: `Back: "${out.title}" is a memory again, as it was.${back}${said === null ? "" : ` ${said}`}` };
       }
       // HOSTED'S NIGHTS RUN IN THE PERSON'S CHAT (HN1), so the env marks
       // above never see them: while this store has a dream begun and not yet
@@ -2456,7 +2461,12 @@ export class McpServer {
       // recorded by place and sentence key (never words), so the wake leaves
       // them out from now on and the night rewrites them. "Remove it now"
       // (`now`) cuts them at once — on a second ask too, a turn later.
-      const mentioned = this.counterpart.recordMentionsOf(id, store.heldProse(id));
+      const words = store.heldProse(id);
+      const mentioned = this.counterpart.recordMentionsOf(id, words);
+      // A TITLE THAT QUOTES IT (DEL2, 2026-12-15): a chapter, or its summary,
+      // named after the memory loses that name at once — a name is not prose
+      // and does not wait for the night; an undo puts it back.
+      const titlesCut = this.counterpart.cutTitlesOf(id, words);
       const cut = cutNow ? this.counterpart.cutMentions({ ids: [id], by: "session", night: false, session: this.session }) : null;
       this.emit("mcp.remember.remove.mentions", id, { places: mentionCount(mentioned), cut: cut === null ? false : cut.items > 0 });
       if (out.reason === "already-held" && cut !== null && cut.items > 0) this.republishWake();
@@ -2482,12 +2492,15 @@ export class McpServer {
         erasedAfter: new Date(out.erasableAt).toISOString(),
         note: [
           deletedNote(out.title, this.removalOpts.erasedBy ?? "local"),
+          titleCutWords(titlesCut),
           mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
+          SHOWN_BEFORE_NOTE,
         ]
           .filter((x): x is string => x !== null)
           .join(" "),
         ...(mentionCount(mentioned) === 0 ? {} : { alsoMentioned: mentionPlaces(mentioned, { here: this.scope }) }),
         ...(cut === null ? {} : { cut: { page: cut.page, summaries: cut.summaries, handoffs: cut.handoffs } }),
+        ...(titlesCut.chapters + titlesCut.summaries === 0 ? {} : { titlesCut }),
       };
     } catch (err) {
       return { ok: false, reason: "threw", detail: String((err as Error).message ?? err) };

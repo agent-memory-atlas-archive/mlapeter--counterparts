@@ -1637,7 +1637,8 @@ export class Store {
     id: string,
     patch: {
       body?: string;
-      title?: string;
+      /** A new title, or `null` to take it off (DEL2: a title that quoted a deleted memory). */
+      title?: string | null;
       meta?: Record<string, unknown>;
       learnedOn?: string;
       happenedOn?: string;
@@ -1659,6 +1660,13 @@ export class Store {
        * one stale read (the starter memories' one-time revision, HD1).
        */
       unless?: (row: { title: string | null; body: string; revision: number; archived: number; superseded_by: string | null }) => boolean;
+      /**
+       * `false`: the row's `updated_at` stays as it was (DEL2). For a change
+       * that is not new writing — a title taken off, or put back, because of a
+       * deleted memory — so a chapter written days ago does not read as
+       * written today. The version row is written all the same.
+       */
+      touch?: boolean;
     },
   ): number {
     const out = this.mutate("revise", () => {
@@ -1704,7 +1712,8 @@ export class Store {
         body: patch.body ?? prior.body,
         meta: patch.meta ? { ...prior.meta, ...patch.meta } : prior.meta,
       };
-      if (patch.title !== undefined) next.title = patch.title;
+      if (patch.title === null) delete next.title;
+      else if (patch.title !== undefined) next.title = patch.title;
       if (patch.learnedOn !== undefined) next.learnedOn = patch.learnedOn;
       if (patch.happenedOn !== undefined) next.happenedOn = patch.happenedOn;
       if (eventDate === null) delete next.eventDate;
@@ -1744,7 +1753,7 @@ export class Store {
         next.happenedOn ?? null,
         next.eventDate ?? null,
         model,
-        at,
+        patch.touch === false ? row.updated_at : at,
         occurredOn,
         saidBy,
         status,

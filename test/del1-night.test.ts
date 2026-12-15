@@ -366,4 +366,42 @@ describe("the night writes without a deleted memory's mentions", () => {
     expect(block.length).toBeGreaterThan(0);
     expect(block).not.toContain(FORGET_OPEN);
   });
+
+  test("DEL2: a journal chapter that quotes the deleted memory is told, kept from day's end, cut by the run and settled", async () => {
+    const y = yesterday();
+    // A second session's chapter, yesterday: its opening sentence quotes the memory's title.
+    const QUOTE = "Today I finally wrote down Mira's zqkiln glaze in the studio book.";
+    const KEEP_LINE = "Then the kiln cooled overnight.";
+    let episode = "";
+    const c0 = open(() => Date.now() - DAY_MS);
+    try {
+      const ep = c0.appendEpisode("s-del2-other", `${QUOTE} ${KEEP_LINE} ${"We cleaned brushes and talked about the week. ".repeat(20)}`, { title: "Glaze book" });
+      episode = ep.episodeId as string;
+    } finally {
+      c0.close();
+    }
+    const answer = await deleteInChat(y.id);
+    expect(answer).toContain(`one journal chapter (${episode}`);
+    let block = "";
+    await night(
+      seat({
+        writer: async (_ask, s) => {
+          const r = await s.call("dream", { phase: "writer", session: SESSION });
+          block = String(sc(r)["read"]);
+        },
+      }),
+    );
+    // Day's end read the journal without it (the night would write it back otherwise).
+    expect(block).toContain(KEEP_LINE);
+    expect(block).not.toContain(QUOTE);
+    const c = open();
+    try {
+      const body = c.store.readProse(episode).body;
+      expect(body).not.toContain("zqkiln");
+      expect(body).toContain(KEEP_LINE);
+      expect(readMentionItems(c.store).find((i) => i.id === y.id)?.settledAt).not.toBeNull();
+    } finally {
+      c.close();
+    }
+  });
 });
