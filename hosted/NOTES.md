@@ -1467,3 +1467,22 @@ before EM1 deploys.
   every other welcome is byte for byte as before (`dir3-directory-prep.test.ts`).
 - **Not verified live:** whether claude.ai's directory connect arrives with any attribution at all (expected none),
   and whether a sign-up started inside claude.ai's Connect reaches /login with a Referer.
+
+## DIR3b (2026-12-15): starters, the night's opening, payloads once, one meeting offer
+
+- **A new account plants 7 starters, not 11** (`tenants.ts#startNewStore`, `plantTold(…, { factualOnly: true })`,
+  `told.ts#GUIDANCE_TITLES`). `toldSet("hosted")` still has all 11: it's the words, not the plant, so an existing
+  account keeps its 11 (no migration, set version still v3), a surface switch still pairs the sets row by row, and a
+  move-in still brings a local store's 11 (switched to hosted words). A new hosted export opened locally has 7 (the
+  local four aren't added). Counts are read from rows, so a new account says "7 starter notes" wherever a count shows;
+  MV1's 428 = 417 + 11 is a local store's move-in and doesn't change.
+- **`prompt` and `answer` are sent once on this host** (`mcp/server.ts#resultOnce`, cut at the end of `call`). What
+  claude.ai, ChatGPT and Gemini hand the model was never read here, so the text, the copy every host shows, keeps the
+  field. **Not verified live**: the coordinator's cold-chat check is whether a claude.ai night still runs and a recall
+  still answers. `hosts.ts#STRUCTURED_ONLY_CLIENTS` ("claude-code") keeps both copies. There's no `outputSchema`, so
+  tools/list didn't move (30,842 B).
+- **The first meeting is offered on one day here** (`onboarding.ts#HOSTED_MEET_OFFER_DAYS`, passed by a claude.ai
+  lifecycle). Accounts already offered once don't get ONB1's second offer. The `meet` script read on a later day
+  still has ONB1's repeat wording ("you offered this earlier…"), but only when someone asks for it.
+- Tests: `hosted/test/dir3b-hosted.test.ts` (through /mcp), `test/dir3b-local-unchanged.test.ts`. The hosted test
+  helper `tool` reads a sent-once field from the text (`test/sent-once-fixture.ts` does the same for the bun tests).
