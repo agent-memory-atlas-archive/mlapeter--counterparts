@@ -128,9 +128,13 @@ export class AnthropicModel implements Model {
   readonly name = "anthropic-api";
   private readonly client: Anthropic;
 
-  /** `apiKey`: the product's own key, read from its own environment variable by the entry point. Never the zero-arg client. */
-  constructor(opts: { apiKey: string; client?: Anthropic }) {
-    this.client = opts.client ?? new Anthropic({ apiKey: opts.apiKey });
+  /**
+   * `apiKey`: the product's own key, read from its own environment variable by the entry point. Never the zero-arg
+   * client. `timeoutMs` and `maxRetries`: each call's own clock and retries (the SDK's defaults are 10 minutes and 2,
+   * too long for a person waiting on a reply). A request's own `timeoutMs` still wins for that call.
+   */
+  constructor(opts: { apiKey: string; client?: Anthropic; timeoutMs?: number; maxRetries?: number }) {
+    this.client = opts.client ?? new Anthropic({ apiKey: opts.apiKey, ...(opts.timeoutMs === undefined ? {} : { timeout: opts.timeoutMs }), ...(opts.maxRetries === undefined ? {} : { maxRetries: opts.maxRetries }) });
   }
 
   async create(req: ModelRequest): Promise<ModelResponse> {

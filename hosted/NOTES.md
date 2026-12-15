@@ -1509,8 +1509,17 @@ before EM1 deploys.
 - **Quiet wake.** The demo wakes with `night: true`: no night ask, no share, no first-meeting line, on a day-2 return
   as on day 1 (test). The app's `nights` setting stays as it is: a per-store nights setting is RES1's.
 - **The quota is checked in the frame.** `limits.wrap` guards the `/mcp` door only, and the demo calls `server.call`
-  in-process, so `Demo#engine` refuses a `remember` once the store's bytes pass 2 MB. A new store is well under that
-  (test).
+  in-process, so `Demo#engine` refuses a `remember` once the store's bytes pass the limit. The limit is 8 MB, not the
+  plan's 2 MB, because the count includes the WAL: 0.6 MB after one turn and 1.6 MB after twelve remembers (test,
+  printed), before SQLite folds the WAL back at about 4 MB.
+- **Disk, bounded by spend in practice.** 300 new visitors a day for 14 days at about 1.5 MB is about 6 GB, more than
+  the 4.6 GB volume. But a visitor is only made on a message the spend cap allows, and at Sonnet about $0.25 a
+  visitor, $5 makes about 20 (Haiku after 80%, perhaps 50 to 100 more). The storage alert at 70% is the backstop.
+- **Session life.** The engine lets a chat's session go quiet 4 hours after its last tool call. The demo wakes a
+  conversation again 3 hours after its wake or its last call (`DEMO_SESSION_FRESH_MS`); a remember 5 hours and a
+  day later still lands (test).
+- **Workers.** Each wake starts the store's worker (three spawns over one visitor's three
+  wakes, test), as any claude.ai chat's does. The pool caps them at 2 at once.
 - **Prices and effort.** Sonnet 5.5 at $2/$10 per MTok (cache reads $0.10), Haiku 5.5 at $0.10/$0.50, both from the
   claude-api skill's table cached 2026-11-03, not the live pricing page. Both run at `effort: "low"`, since Sonnet
   5.5 refuses disabled thinking. `max_tokens` 1500 covers thinking and reply together. A server-side fallback is

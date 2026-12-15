@@ -101,7 +101,7 @@ import { errorLine } from "./server.js";
 import type { HostedCallRecord } from "./server.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestreamRunner, replicaPrefix, SERVER_DATABASES_META, serverDatabasePaths, serverPathInside, TENANT_DATABASES_BASE, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
-import { DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE } from "./demo.js";
+import { DEMO_CALL_TIMEOUT_MS, DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE } from "./demo.js";
 import type { DemoOptions } from "./demo.js";
 import { funnelCommand } from "./funnel.js";
 import { AnthropicModel } from "./model.js";
@@ -138,7 +138,7 @@ export function demoEnv(env: Record<string, string | undefined>): { options: Dem
   if (good.length !== rawOrigins.length) warnings.push("HOSTED_DEMO_ORIGINS has an entry that isn't an origin (scheme://host[:port], no path); it is left out");
   const origins = good.length === 0 ? [DEMO_SITE_ORIGIN] : good;
   return {
-    options: { model: keySet ? new AnthropicModel({ apiKey: key }) : null, origins, ...(env["HOSTED_DEMO"] === "off" ? { off: true } : {}) },
+    options: { model: keySet ? new AnthropicModel({ apiKey: key, timeoutMs: DEMO_CALL_TIMEOUT_MS, maxRetries: 1 }) : null, origins, ...(env["HOSTED_DEMO"] === "off" ? { off: true } : {}) },
     keySet,
     warnings,
   };

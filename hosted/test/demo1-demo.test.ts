@@ -27,7 +27,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { openDb } from "../../src/core/store/db.js";
 import { createApp } from "../src/app.js";
 import type { App, AppOptions } from "../src/app.js";
-import { DEMO_FALLBACK_MODEL, DEMO_PRIMARY_MODEL, DEMO_WORDS, solveProof } from "../src/demo.js";
+import { DEMO_CAPS, DEMO_FALLBACK_MODEL, DEMO_PRIMARY_MODEL, DEMO_WORDS, solveProof } from "../src/demo.js";
 import type { DemoOptions } from "../src/demo.js";
 import { memoryMailer, memoryObjectStore } from "../src/egress.js";
 import { funnelCommand } from "../src/funnel.js";
@@ -35,6 +35,7 @@ import { EnvKeyWrapper } from "../src/keys.js";
 import { AnthropicModel, ScriptedModel } from "../src/model.js";
 import type { ModelRequest } from "../src/model.js";
 import { storeBytes } from "../src/limits.js";
+import { mailCommand } from "../src/mail.js";
 import { signupsCommand } from "../src/signups.js";
 import { tenantDir } from "../src/tenants.js";
 import { RECOVERY, listen, tempRoot } from "./helpers.js";
@@ -64,6 +65,7 @@ interface Rig {
   clock: { at: number };
   storeClock: { at: number };
   mail: ReturnType<typeof memoryMailer>;
+  spawns: { n: number };
 }
 
 async function rig(o: { demo?: Partial<DemoOptions>; model?: ScriptedModel | null; app?: Partial<AppOptions> } = {}): Promise<Rig> {
@@ -71,12 +73,16 @@ async function rig(o: { demo?: Partial<DemoOptions>; model?: ScriptedModel | nul
   const storeClock = { at: Date.UTC(2026, 11, 15, 12) };
   const model = o.model ?? new ScriptedModel();
   const mail = memoryMailer();
+  const spawns = { n: 0 };
   const app = createApp({
     dataRoot: join(tmp.root, "data"),
     publicOrigin: "http://127.0.0.1:1",
     mailer: mail,
     embedder: null,
-    spawner: () => ({ pid: 4242 }),
+    spawner: () => {
+      spawns.n += 1;
+      return { pid: 4242 };
+    },
     now: () => clock.at,
     storeClock: () => storeClock.at,
     alerts: { to: "ops@example.test", volume: () => ({ total: 1e12, used: 1 }) },
@@ -87,7 +93,7 @@ async function rig(o: { demo?: Partial<DemoOptions>; model?: ScriptedModel | nul
   await app.start();
   const { base, close } = await listen(app.server);
   closers.push(close);
-  return { app, base, model, clock, storeClock, mail };
+  return { app, base, model, clock, storeClock, mail, spawns };
 }
 
 /** A browser on the site: keeps the demo cookie, sends the site's Origin. */
@@ -458,13 +464,104 @@ describe("the demo's doors (DEMO D1)", () => {
     await new Promise((res) => setTimeout(res, 50));
     assert.equal(r.app.keys!.wrapped(storeId), null, "no key");
     assert.equal(r.app.backups!.inConfig(storeId), false);
-    // A new demo store is well inside its 2 MB limit.
-    assert.ok(storeBytes(tenantDir(join(tmp.root, "data", "tenants"), storeId)) < 2 * 1024 * 1024);
+    // A new demo store is well inside its limit.
+    assert.ok(storeBytes(tenantDir(join(tmp.root, "data", "tenants"), storeId)) < DEMO_CAPS.quotaBytes / 2);
     assert.ok(![...objects.objects.keys()].some((k) => k.includes(storeId)), "nothing of it in the bucket");
     // And its erase touches no bucket.
     const erased = await v.go("/demo/erase", { method: "POST", body: {} });
     assert.equal(erased.body["erased"], true);
     assert.ok(![...objects.objects.keys()].some((k) => k.includes(storeId)), "no tombstone object either");
+  });
+});
+
+describe("the demo over time and at its edges (DEMO D1)", () => {
+  test("a conversation past the engine's session life: a remember 5 hours later and a day later still lands; the cookie slides", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(...keepThen("They are repainting the kitchen yellow.", "Yellow! Bold."));
+    const first = await v.say("I'm repainting the kitchen yellow.");
+    assert.equal(first.status, 200);
+    assert.match(first.headers.get("set-cookie") ?? "", /Max-Age=1209600/);
+    for (const later of [5 * 60 * 60 * 1000, 24 * 60 * 60 * 1000]) {
+      r.clock.at += later;
+      r.storeClock.at += later;
+      const before = (await v.go("/demo/state")).body["kept"] as unknown[];
+      r.model.push(...keepThen(`They finished a coat, ${String(later)}.`, "Nice."));
+      const turn = await v.say("Finished a coat.", false);
+      assert.equal(turn.status, 200, JSON.stringify(turn.body));
+      assert.equal((turn.body["kept"] as unknown[]).length, before.length + 1, "the remember landed in a live session");
+      // The cookie's 14 days start again at each message.
+      assert.match(turn.headers.get("set-cookie") ?? "", /cp_demo=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=1209600/);
+    }
+    // Workers: how many a visit starts (the plan's Railway-load risk); printed for the report, bounded here.
+    process.stdout.write(`[demo1] worker spawns over one visitor's 3 turns: ${String(r.spawns.n)}\n`);
+    assert.ok(r.spawns.n <= 3);
+  });
+
+  test("the store's size limit: a remember past it is refused, and the model is told so", async () => {
+    const small = await rig({ demo: { caps: { quotaBytes: 1 } } });
+    const v = new Visitor(small);
+    small.model.push(...keepThen("They grow tomatoes.", "Tomatoes!"));
+    const full = await v.say("I grow tomatoes.");
+    assert.equal(full.status, 200);
+    assert.equal((full.body["kept"] as unknown[]).length, 0, "nothing kept past the limit");
+    assert.match(JSON.stringify(small.model.requests.at(-1)!.messages.at(-1)), /This demo memory is full/);
+  });
+
+  test("twelve remembers in a day stay under the demo store's limit", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    for (let i = 0; i < 12; i++) {
+      r.model.push(...keepThen(`Fact number ${String(i)} about their week: ${"a long detail ".repeat(20)}`, "Noted."));
+      assert.equal((await v.say(`Here is thing ${String(i)}.`, i === 0)).status, 200);
+    }
+    const storeId = r.app.accounts.person(r.app.accounts.peopleOfKind("demo")[0]!.personId)!.storeId!;
+    const bytes = storeBytes(tenantDir(join(tmp.root, "data", "tenants"), storeId));
+    process.stdout.write(`[demo1] a demo store after 12 remembers: ${String(bytes)} bytes\n`);
+    assert.ok(bytes < DEMO_CAPS.quotaBytes / 2);
+  });
+
+  test("per address: three new visitors a day; in all: the day's new-visitor cap", async () => {
+    const r = await rig({ demo: { caps: { newVisitorsPerDay: 4 } } });
+    for (let i = 0; i < 3; i++) {
+      r.model.push(() => ({ text: "Hi." }));
+      assert.equal((await new Visitor(r).say("hello")).status, 200);
+    }
+    const fourth = await new Visitor(r).say("hello");
+    assert.equal(fourth.status, 429);
+    assert.equal(fourth.body["reply"], DEMO_WORDS.limitAddress);
+  });
+
+  test("in all: the day's new-visitor cap, which an erase doesn't free", async () => {
+    const r = await rig({ demo: { caps: { newVisitorsPerDay: 1, newVisitorsPerIp: 10 } } });
+    const a = new Visitor(r);
+    r.model.push(() => ({ text: "Hi." }));
+    assert.equal((await a.say("hello")).status, 200);
+    assert.equal((await a.go("/demo/erase", { method: "POST", body: {} })).body["erased"], true);
+    const b = await new Visitor(r).say("hello");
+    assert.equal(b.status, 429);
+    assert.equal(b.body["reply"], DEMO_WORDS.full);
+  });
+
+  test("no spots alert, and the mail command reads the same, however many visitors come", async () => {
+    const r = await rig();
+    const accounts = r.app.accounts;
+    accounts.setSpots(1);
+    const control = join(tmp.root, "data", "control");
+    const mailNow = (): string => {
+      const m = mailCommand({ accounts: join(control, "accounts.sqlite"), oauth: join(control, "oauth.sqlite") }, { includeOurs: true, now: r.clock.at });
+      assert.ok("text" in m, JSON.stringify(m));
+      return m.text;
+    };
+    const mailBefore = mailNow();
+    for (let i = 0; i < 2; i++) {
+      r.model.push(() => ({ text: "Hi." }));
+      assert.equal((await new Visitor(r).say("hello")).status, 200);
+    }
+    await r.app.checkAlerts();
+    assert.equal(r.mail.sent.filter((m) => /spot/i.test(m.subject)).length, 0, "no spots alert");
+    assert.equal(accounts.spots().people, 0);
+    assert.equal(mailNow(), mailBefore);
   });
 });
 

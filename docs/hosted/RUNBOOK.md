@@ -408,7 +408,7 @@ message checks for crisis words and shows help lines; it is in the same ledger.
 
 **Limits** (loose; tighten only on a real problem): 12 messages and 3 new conversations per visitor a UTC day, 600
 characters a message, 3 new visitors and 40 messages per network address in 24 hours, 300 new visitors a day in
-all, 2 MB a demo store. No visitor is made without a solved proof-of-work puzzle from `/demo/challenge`, and every
+all, 8 MB a demo store (its WAL counts, as on `/mcp`). No visitor is made without a solved proof-of-work puzzle from `/demo/challenge`, and every
 POST must come from one of `HOSTED_DEMO_ORIGINS`.
 
 **Walking it locally** with the site: run the server with `PUBLIC_ORIGIN=http://localhost:8080`, `MAIL=log`,

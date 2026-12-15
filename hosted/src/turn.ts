@@ -10,7 +10,7 @@
  * wrapping the `Model` (`spend.ts#MeteredModel`), not here.
  *
  * Left behind from the journal: its ask kinds and their tool tables, its app-only memory
- * label, its own app tools and its "reply is never only a receipt" rule. The journal's
+ * label and its "reply is never only a receipt" rule. Its app tools stay (`AppTool`). The journal's
  * history of why each remains is in that repository.
  */
 import type Anthropic from "@anthropic-ai/sdk";
@@ -60,12 +60,23 @@ export interface TurnResult {
   readonly ended: string;
 }
 
+/**
+ * A tool the product answers itself, beside the engine's (the journal's look-back; a resident's phone or work
+ * files later). Offered first, so the engine's tools stay last and the cache breakpoint on the final tool holds.
+ */
+export interface AppTool {
+  readonly def: Anthropic.Tool;
+  run(input: Record<string, unknown>): string | Promise<string>;
+}
+
 export interface TurnInput {
   readonly model: Model;
   readonly modelId: string;
   readonly effort: "low" | "medium" | "high";
   /** The engine tools offered, by name (`engineTools`). Empty: none. */
   readonly tools: readonly string[];
+  /** The product's own tools, answered by `run`, never by the engine. */
+  readonly appTools?: readonly AppTool[];
   /** Whose words the tool descriptions are in. Default `CHAT_HOST`. */
   readonly host?: string;
   /**
@@ -99,7 +110,8 @@ function resultOf(res: unknown): { text: string; isError: boolean; structured: R
 export const NO_MORE_CALLS = "No more tool calls this turn. Answer the person now, with what you have.";
 
 export async function runTurn(input: TurnInput): Promise<TurnResult> {
-  const tools = engineTools(input.tools, input.host ?? CHAT_HOST);
+  const mine = new Map((input.appTools ?? []).map((t) => [t.def.name, t]));
+  const tools = [...(input.appTools ?? []).map((t) => t.def), ...engineTools(input.tools, input.host ?? CHAT_HOST)];
   const allowed = new Set(tools.map((t) => t.name));
   const messages: Anthropic.MessageParam[] = [...input.history.map((h) => ({ role: h.role, content: h.text })), { role: "user" as const, content: input.user }];
   const calls: ToolCall[] = [];
@@ -130,8 +142,9 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
       if (!allowed.has(use.name)) out = { text: `No tool named ${use.name} is offered here.`, isError: true, structured: null };
       else if (input.maxToolCalls !== undefined && calls.length >= input.maxToolCalls) out = { text: NO_MORE_CALLS, isError: true, structured: null };
       else {
+        const own = mine.get(use.name);
         try {
-          out = resultOf(await input.call(use.name, args));
+          out = own !== undefined ? { text: await own.run(use.input as Record<string, unknown>), isError: false, structured: null } : resultOf(await input.call(use.name, args));
         } catch (err) {
           if (input.fatal?.(err) === true) throw err;
           out = { text: `The tool failed: ${err instanceof Error ? err.message : String(err)}`, isError: true, structured: null };
