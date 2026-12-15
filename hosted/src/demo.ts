@@ -55,6 +55,7 @@ import { mkdirSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 
+import { CLAUDE_CODE_BUDGET_BYTES } from "../../src/adapters/config.js";
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import type { Accounts } from "./accounts.js";
@@ -112,6 +113,12 @@ export const DEMO_MAX_TOKENS = 1500;
 /** Model calls in one turn, and tool calls answered in it (plan §5: at most 3). */
 export const DEMO_MAX_ROUNDS = 5;
 export const DEMO_MAX_TOOL_CALLS = 3;
+/**
+ * A demo store's wake budget (`TenantsOptions.wakeBudgetFor`): every wake is assembled at session start, so a new
+ * conversation carries what the last one kept. The demo runs no boundary (no `session_end`) that would publish a
+ * bundle. Claude Code's budget, as the living journal's.
+ */
+export const DEMO_WAKE_BUDGET_BYTES = CLAUDE_CODE_BUDGET_BYTES;
 /** The engine tools a visitor's counterpart is offered. */
 export const DEMO_TOOLS = ["remember", "recall", "delete_memory"] as const;
 /** The bot guard's puzzle: zero bits wanted, the youngest and oldest a token may be when used. */
@@ -179,6 +186,17 @@ How to answer:
 /** The per-conversation block: the session the tools take and the wake. Cached after its first call. */
 export function demoWakeBlock(session: string, wake: string): string {
   return `Session id for this conversation: ${session}\n\n## What you remember coming in\n\n${wake.trim().length === 0 ? "(nothing yet: this is your first meeting)" : wake}`;
+}
+
+/**
+ * The engine's wake as the demo shows it: without the paragraph that points at a handoff (`session_end`, which the
+ * demo doesn't offer; a host that runs its own nights drops it the same way, `withoutHandoffs`).
+ */
+export function demoWakeText(wake: string): string {
+  return wake
+    .split("\n\n")
+    .filter((p) => !p.startsWith("Where this folder stands:"))
+    .join("\n\n");
 }
 
 /** The user line a new conversation's opener answers, and that opens its history after (so the history starts with a user turn). */
@@ -557,13 +575,33 @@ export class Demo {
     );
   }
 
-  /** The conversation's session and wake, made at its first turn (or its opener) by a quiet wake: no night ask, no share, no first-meeting line. */
+  /**
+   * The conversation's session and what it carries in, made at its first turn (or its opener): a quiet wake (no
+   * night ask, no share, no first-meeting line), assembled now (`DEMO_WAKE_BUDGET_BYTES`), and beside it what this
+   * counterpart kept about them, read from the store itself: each memory the panel lists that is still live there
+   * (not deleted, held, archived or replaced). A wake carries the self and what's coming up, not every memory;
+   * the demo's whole point is that a new conversation knows what the last one kept, so it is said plainly.
+   */
   private async woken(v: VisitorRow): Promise<{ session: string; wake: string }> {
     if (v.session !== null && v.wake !== null) return { session: v.session, wake: v.wake };
-    const woke = (await this.engine(v, "wake", { night: true })) as { structuredContent?: { session?: unknown; wake?: unknown } };
-    const session = woke.structuredContent?.session;
-    const wake = woke.structuredContent?.wake;
-    if (typeof session !== "string" || typeof wake !== "string") throw new Error("demo: the engine's wake returned no session");
+    const ids = this.kept(v.person_id).map((k) => k.id);
+    const { session, wake } = await this.deps.tenants.withTenant(v.store_id, {}, (t, server) =>
+      t.serial(async () => {
+        const woke = (await server.call("wake", { night: true })) as { structuredContent?: { session?: unknown; wake?: unknown } };
+        const session = woke.structuredContent?.session;
+        const text = woke.structuredContent?.wake;
+        if (typeof session !== "string" || typeof text !== "string") throw new Error("demo: the engine's wake returned no session");
+        const store = server.counterpart.store;
+        const live: string[] = [];
+        for (const id of ids) {
+          const row = store.row(id);
+          if (row === undefined || row.archived !== 0 || row.superseded_by !== null || store.isHeld(id)) continue;
+          live.push(`- ${row.body.replace(/\s+/g, " ").trim()} (id ${id})`);
+        }
+        const kept = live.length === 0 ? "" : `\n\nWhat you kept about them in earlier conversations (your own memories; recall finds more):\n${live.join("\n")}`;
+        return { session, wake: `${demoWakeText(text)}${kept}` };
+      }),
+    );
     this.db.run("UPDATE visitors SET session = ?, wake = ? WHERE person_id = ?", session, wake, v.person_id);
     return { session, wake };
   }

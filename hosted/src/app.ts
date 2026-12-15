@@ -38,7 +38,7 @@ import type { HooksLimitsOptions } from "./hooks-door.js";
 import { Csrf, notFoundRoute } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
 import { STORE_ID, Tenants, startDemoStore, startNewStore, storeTag, tenantDir } from "./tenants.js";
-import { Demo } from "./demo.js";
+import { DEMO_WAKE_BUDGET_BYTES, Demo } from "./demo.js";
 import type { DemoEvent, DemoOptions } from "./demo.js";
 import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
 import { Store } from "../../src/core/store/index.js";
@@ -653,6 +653,8 @@ export function createApp(opts: AppOptions): App {
     ...(opts.storeClock === undefined ? {} : { storeClock: opts.storeClock }),
     ...(opts.sessionTtlMs === undefined ? {} : { sessionTtlMs: opts.sessionTtlMs }),
     ...(opts.wakeBudgetBytes === undefined ? {} : { wakeBudgetBytes: opts.wakeBudgetBytes }),
+    // DEMO D1: a demo visitor's store assembles every wake at session start (`DEMO_WAKE_BUDGET_BYTES`).
+    wakeBudgetFor: (storeId) => (accounts.kindOfStore(storeId) === "demo" ? DEMO_WAKE_BUDGET_BYTES : undefined),
     // A store that lived and lost its files waits for a restore rather than
     // starting over (and being replicated over its own backup).
     openedBefore: (storeId) => accounts.wasOpened(storeId),
