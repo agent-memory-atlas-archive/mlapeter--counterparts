@@ -164,6 +164,37 @@ describe("DIR3b on hosted, through /mcp", () => {
     assert.match(String(asked.structured["answer"]), /rain barrel/);
   });
 
+  test("O14: two connections on one account (claude.ai initialized last): the Claude Code connection's call keeps both copies, claude.ai's is sent once", async () => {
+    const r = await rig();
+    const code = await initialize(r, "claude-code");
+    const web = await initialize(r, "claude-ai");
+    assert.ok(code["mcp-session-id"] !== undefined && web["mcp-session-id"] !== undefined && code["mcp-session-id"] !== web["mcp-session-id"]);
+    const session = String((await raw(r, "wake", {}, code)).structured["session"]);
+    await raw(r, "remember", { session, text: "The rain barrel overflows toward the shed after a storm." }, code);
+    const q = { session, question: "where does the rain barrel overflow?", mode: "facts" };
+    const fromCode = await raw(r, "recall", q, code);
+    assert.equal(fromCode.structured["inText"], undefined);
+    assert.match(String(fromCode.structured["answer"]), /rain barrel/);
+    const fromWeb = await raw(r, "recall", q, web);
+    assert.equal(fromWeb.structured["inText"], "answer");
+    assert.equal(fromWeb.structured["answer"], undefined);
+  });
+
+  test("O14: a call on a connection the door doesn't know, or with none, keeps both copies, whoever initialized last", async () => {
+    const r = await rig();
+    const web = await initialize(r, "claude-ai");
+    const session = String((await raw(r, "wake", {}, web)).structured["session"]);
+    await raw(r, "remember", { session, text: "Wren wants the bean trellis taller this year." }, web);
+    const q = { session, question: "what does Wren want taller?", mode: "facts" };
+    const asked: Record<string, string>[] = [{ "mcp-session-id": "not-a-connection-the-door-knows" }, {}];
+    for (const headers of asked) {
+      const x = await raw(r, "recall", q, headers);
+      assert.equal(x.structured["inText"], undefined, JSON.stringify(headers));
+      assert.equal(x.structured["answer"], textPayload(x)["answer"]);
+      assert.match(String(x.structured["answer"]), /trellis/);
+    }
+  });
+
   test("ONB1 rolled back: day 1's wake offers the first meeting; Later; day 2's wake offers nothing unasked", async () => {
     const r = await rig();
     const conn = await initialize(r, "claude-ai");

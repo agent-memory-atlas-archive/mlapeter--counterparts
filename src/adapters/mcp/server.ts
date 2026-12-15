@@ -5743,14 +5743,20 @@ export class McpServer {
    * (`inText`). What claude.ai and ChatGPT hand the model was never read here,
    * so the text, which every host shows, keeps it (the brief's default). A
    * client known to read `structuredContent` alone (`readsStructuredOnly`:
-   * Claude Code, the 09-29 finding) gets both, as every local host does.
+   * Claude Code, the 09-29 finding; the claude.ai scheduled routine connects
+   * as "claude-code" too, seen in the call log 11-04) gets both, as every
+   * local host does, and so does any call whose connection names no client.
    *
    * MARKED HERE, CUT LAST (`sendOnce`, at the end of `call`): a result is
    * rebuilt from its `structuredContent` on the way out (the unbound note, the
    * Desktop extras, the net), and a field already cut would be lost from both.
    */
   private resultOnce(payload: Record<string, unknown>, field: string): ToolResult {
-    if (this.placeHost === CLAUDE_AI_HOST && !readsStructuredOnly(this.callClient === undefined ? this.clientName : this.callClient)) this.onceField = field;
+    // ONLY A CALL WHOSE OWN CONNECTION NAMES ITS CLIENT (the door's `client`): a connection the door doesn't
+    // know (after a deploy), one with no id, or no name at all keeps both copies. A duplicate costs bytes; a wrong
+    // cut costs a Claude Code night its steps. `clientName` (whoever initialized last) is never trusted for this.
+    const client = this.callClient;
+    if (this.placeHost === CLAUDE_AI_HOST && typeof client === "string" && client.length > 0 && !this.callUnknownConnection && !readsStructuredOnly(client)) this.onceField = field;
     return this.result(payload, false);
   }
 
