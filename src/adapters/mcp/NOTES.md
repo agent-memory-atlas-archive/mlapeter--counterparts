@@ -2737,3 +2737,21 @@ consent lines stay as facts ("A dream starts on the person's word…"). `CLAUDE_
 whether claude.ai still runs it with these words is a live check, not tested here. Desktop's `how`s
 (`DESKTOP_*_LAUNCH_HOW`) and every other host's words are unchanged. The hosted server serves every client
 (ChatGPT, Gemini) under `CLAUDE_AI_HOST`, so they read the same words. tools/list as claude.ai: 31,591 → 30,842 B (master with FR2).
+
+## 2026-12-15 — DIR3b: claude.ai's night opening; prompt and answer once (built, off)
+
+**O11.** `Dreams#launchPrompt({ plain: true })` opens with "You lived these memories." in place of "You are the same
+mind that lived it — not an assistant doing a task". It's passed only when `wordsHost === CLAUDE_AI_HOST`, so it
+applies on hosted and on the local claude.ai door. The reflection's own launch line ("This is lived — your own act —
+not a task") was out of scope and is unchanged.
+
+**O14 / 5.B, built and shipped off.** `resultOnce(payload, field)` would send the dream/reflect launch `prompt` and a
+question's `answer` in the text alone.
+- **Who gets it:** only a client on `hosts.ts#TEXT_READING_CLIENTS`, which is empty until a real-chat probe shows the
+  host hands the model the text. The probe uses different words in the text and in `structuredContent`, on claude.ai,
+  ChatGPT and Gemini; the 11-02 widget-probe server is the template.
+- **How the cut works:** `resultOnce` only marks the field. Decorators (`withUnboundReason`, the Desktop extras,
+  `withinCeiling`) rebuild a result from `structuredContent`, so the cut happens last in `call` (`sendOnce`), and only
+  when a text item carries the same value.
+- **Who never gets it:** Claude Code (the 09-29 finding below), and any call whose own connection doesn't name its
+  client.

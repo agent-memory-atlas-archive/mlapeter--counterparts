@@ -27,7 +27,7 @@ import type { App } from "../src/app.js";
 import { cimdFetch, memoryMailer } from "../src/egress.js";
 import { clientLabel, returnsTo } from "../src/oauth.js";
 import { followRefresh, listen, pressLink, rpc, tempRoot, tool } from "./helpers.js";
-import { toldSet } from "../../src/core/told.js";
+import { GUIDANCE_TITLES, toldSet } from "../../src/core/told.js";
 
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 const insecure = { [oauth.allowInsecureRequests]: true } as const;
@@ -279,8 +279,12 @@ describe("connecting, as claude.ai does", () => {
     await r.app.tenants.withTenant(person.storeId!, {}, async (_t, server) => {
       const store = server.counterpart.store;
       const rows = store.toldIds().map((id) => store.row(id)!);
-      assert.deepEqual(rows.map((x) => x.title).sort(), toldSet("hosted").map((m) => m.title).sort());
-      assert.equal(rows.length, 11);
+      // The factual ones only (DIR3b, O10): the four that guide behaviour stay out of a new account.
+      assert.deepEqual(rows.map((x) => x.title).sort(), toldSet("hosted").filter((m) => !GUIDANCE_TITLES.has(m.title)).map((m) => m.title).sort());
+      assert.equal(rows.length, 7);
+      for (const t of ["Told: tips to offer once", "Told: show memory, don't announce it", "Told: notice, offer once, remember a no", "Told: I may have a life of my own"]) {
+        assert.ok(!rows.some((x) => x.title === t), t);
+      }
       for (const x of rows) {
         assert.equal(x.source, "told");
         assert.ok(x.body.startsWith("Told, not lived: "), x.body);

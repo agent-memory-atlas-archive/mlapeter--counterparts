@@ -177,7 +177,8 @@ describe("DIR2: a new hosted account starts on dreaming ask", () => {
     const s = String((await call(r, "wake", {})).out["session"]);
     const launch = await call(r, "dream", { phase: "launch", session: s });
     assert.equal(launch.isError, false, launch.text);
-    assert.ok(String(launch.out["prompt"]).length > 0);
+    // The prompt rides in the text (DIR3b sends it there alone to a connection that names its client: `dir3b-hosted.test.ts`).
+    assert.match(String((JSON.parse(launch.text) as Record<string, unknown>)["prompt"]), /^⟦counterparts:dream launch⟧ You are asleep/);
     assert.equal((await call(r, "dream", { phase: "writer", session: s })).isError, false);
     const begun = await call(r, "dream", { phase: "begin", session: s });
     assert.equal(begun.isError, false, begun.text);

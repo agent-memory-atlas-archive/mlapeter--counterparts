@@ -96,7 +96,23 @@ export async function tool(url: string, name: string, args: Record<string, unkno
   if (out.status !== 200) throw new Error(`tools/call ${name}: HTTP ${String(out.status)}`);
   const result = out.body["result"] as Record<string, unknown> | undefined;
   if (result === undefined) throw new Error(`tools/call ${name}: ${JSON.stringify(out.body)}`);
-  return result["structuredContent"] as Record<string, unknown>;
+  const structured = result["structuredContent"] as Record<string, unknown>;
+  // A FIELD SENT ONCE (DIR3b, `server.ts#resultOnce`): claude.ai's launch
+  // `prompt` and a question's `answer` ride in the text alone; the text is the
+  // whole payload, so a test reads that, as the host does.
+  if (typeof structured["inText"] === "string") {
+    const field = structured["inText"];
+    for (const item of result["content"] as { type: string; text: string }[]) {
+      try {
+        const payload = JSON.parse(item.text) as Record<string, unknown>;
+        if (payload !== null && typeof payload === "object" && field in payload) return { ...payload, ...structured };
+      } catch {
+        /* a line a decoration added, not the payload */
+      }
+    }
+    throw new Error(`tools/call ${name}: ${field} is in neither copy`);
+  }
+  return structured;
 }
 
 /** A fresh store id (the accounts table's shape). */

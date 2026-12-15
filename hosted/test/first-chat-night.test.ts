@@ -225,7 +225,8 @@ describe("the first chat of the day runs the night (HN1)", () => {
     const r = await rig();
     await owed(r);
     const s = String((await call(r, "wake", {})).out["session"]);
-    const prompt = String((await call(r, "dream", { phase: "launch", session: s })).out["prompt"]);
+    // Sent once on claude.ai (DIR3b): the prompt rides in the text alone.
+    const prompt = String((JSON.parse((await call(r, "dream", { phase: "launch", session: s })).text) as Record<string, unknown>)["prompt"]);
     assert.ok(prompt.includes(`call phase "propose" with dream: <id>, session: ${s}`), prompt);
     assert.ok(prompt.includes(`Call phase "journal" with dream: <id>, session: ${s}`), prompt);
     await call(r, "dream", { phase: "writer", session: s });

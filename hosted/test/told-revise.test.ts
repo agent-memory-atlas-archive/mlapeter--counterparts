@@ -22,7 +22,8 @@ import * as oauth from "oauth4webapi";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
 import { memoryMailer } from "../src/egress.js";
-import { TOLD_REVISE_REASON, TOLD_SET_KEY, TOLD_SET_VERSION, toldSet } from "../../src/core/told.js";
+import { beginNewInstall } from "../../src/core/onboarding.js";
+import { TOLD_REVISE_REASON, TOLD_SET_KEY, TOLD_SET_VERSION, plantTold, toldSet } from "../../src/core/told.js";
 import { followRefresh, freePort, pressLink, tempRoot, tool } from "./helpers.js";
 
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -102,6 +103,12 @@ async function rig(): Promise<Rig> {
     mailer: mail,
     embedder: null,
     spawner: () => ({ pid: 1 }),
+    // AN ACCOUNT MADE BEFORE DIR3b (2026-12-15): all eleven starters, #1 among
+    // them. A new account now gets the factual ones only (`told.ts#GUIDANCE_TITLES`).
+    newStore: (server) => {
+      beginNewInstall(server.counterpart.store, { dreaming: false });
+      plantTold(server.counterpart.store, "hosted");
+    },
   });
   closers.push(() => app.close());
   await app.start();

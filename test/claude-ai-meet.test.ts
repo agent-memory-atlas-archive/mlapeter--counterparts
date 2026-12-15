@@ -105,7 +105,7 @@ describe("a cold first chat on claude.ai meets", () => {
     expect(again.text).toContain("meet=done");
   });
 
-  test("ONB1: Later on day 1; day 2 asks once more, the short question with no intro, in the wake and the script; day 3 nothing", async () => {
+  test("DIR3b: ONB1 rolled back on claude.ai: the offer once, with its introduction; Later; day 2 and day 3 no offer unasked; asked on day 2, the meeting still runs", async () => {
     const c = Counterpart.open({ dir });
     beginNewInstall(c.store, { dreaming: false });
     c.close();
@@ -127,24 +127,40 @@ describe("a cold first chat on claude.ai meets", () => {
     expect((await call(url, "meet", { session: s1, step: "later" })).structured).toMatchObject({ recorded: "later", meet: "later" });
     await close();
 
+    // Day 2: no offer, not even the short question (local hosts ask once more: `onboarding.test.ts`).
     url = await door(noon("2026-10-12"));
     const w2 = await call(url, "wake", {});
     const s2 = String(w2.structured["session"]);
-    expect(w2.text).toContain(MEET_LINE_OPEN);
-    expect(w2.text).toContain("Still up for getting to know each other?");
-    expect(w2.text).not.toContain("introduce yourself in one warm line");
-    expect(w2.text).not.toContain("Hi, I'm Claude");
-    const script = (await call(url, "meet", { session: s2 })).text;
-    expect(script).not.toContain("Hi, I'm Claude");
-    expect(script).not.toContain("Introduce yourself");
-    expect(script).toContain("Still up for getting to know each other?");
-    expect((await call(url, "meet", { session: s2, step: "later" })).structured).toMatchObject({ recorded: "later", meet: "later" });
+    expect(w2.text).not.toContain(MEET_LINE_OPEN);
+    expect(w2.text).not.toContain("Still up for getting to know each other?");
+    expect(w2.text).toContain("meet=later");
+    // Asked for, it still runs: the script comes, and its steps record.
+    const script = await call(url, "meet", { session: s2 });
+    expect(script.isError).toBe(false);
+    expect(script.text).toContain("COUNTERPARTS: THE FIRST MEETING.");
     await close();
 
     url = await door(noon("2026-10-13"));
     const w3 = await call(url, "wake", {});
     expect(w3.text).not.toContain(MEET_LINE_OPEN);
-    expect(w3.text).toContain("meet=later");
+  });
+
+  test("DIR3b: a day-1 offer the chat never acted on (no meet call) is not made again on claude.ai", async () => {
+    const c = Counterpart.open({ dir });
+    beginNewInstall(c.store, { dreaming: false });
+    c.close();
+    const noon = (d: string): (() => number) => {
+      const [y, m, dd] = d.split("-").map(Number) as [number, number, number];
+      const t = new Date(y, m - 1, dd, 12).getTime();
+      return () => t;
+    };
+    let url = await door(noon("2026-10-11"));
+    expect((await call(url, "wake", {})).text).toContain(MEET_LINE_OPEN);
+    for (const x of closers.splice(0).reverse()) await x();
+    url = await door(noon("2026-10-12"));
+    const w2 = await call(url, "wake", {});
+    expect(w2.text).not.toContain(MEET_LINE_OPEN);
+    expect(w2.text).toContain("meet=not_started");
   });
 
   test("H1/H1b: the misread `started` right after Now is no error (no red Failed card): nothing stored, plainly; the meeting goes on through `origin`", async () => {
