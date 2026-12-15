@@ -1561,8 +1561,12 @@ before EM1 deploys.
   writing "the owner said ..." rows; moved into a stranger's store, those would be a lasting prompt injection. So the
   move happens only when the press (link or code) carries the demo cookie of the visitor the link is tied to. A
   press from any other browser still signs up or in, leaves the demo as it was, and the account page says to finish
-  in the browser they chatted in. The cost: someone who opens the email on their phone gets a fresh account, and
-  since the address then has one, a later Keep signs in and leaves the memories behind.
+  in the browser they chatted in. The page and the email say so up front (the email's line goes on every link sent
+  from a keeping browser, member or not, so it says nothing about who has an account).
+- **The move finished later (#1005 round 3).** A press elsewhere that MADE the account records that account on the
+  keep (`keep_later`, the demo's 14 days). A later sign-in to exactly that account, from the browser whose demo
+  cookie is that visitor's, does the move with the same markings and erases the demo. Never into an account the keep
+  didn't make; a sign-in to any other account moves nothing.
 - **Moved rows never read as the owner's words.** `said_by = inferred`, no claimed salience, `meta.movedFrom = "demo"`.
   `source` is kept as the demo's writer set it.
 - **An erase that fails after the copy** still reads "moved": the visitor's last message is dated to 0, so the next

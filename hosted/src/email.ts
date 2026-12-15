@@ -160,10 +160,11 @@ ${footer}
  * then the code. The plain text says the same, with the link as its address. NX1's "Next: connect…" line and the
  * raw-link fallback under the button went with WARM2 (the plain text part still carries the link as text).
  */
-export function signInMail(opts: { readonly signUp: boolean; readonly link: string; readonly code: string; readonly minutes: string }): { subject: string; text: string; html: string } {
+export function signInMail(opts: { readonly signUp: boolean; readonly link: string; readonly code: string; readonly minutes: string; readonly note?: string }): { subject: string; text: string; html: string } {
   const { signUp, link, code, minutes } = opts;
   const subject = signUp ? "Finish signing up for Counterparts" : "Your Counterparts sign-in link";
-  const lead = `Open this link on the device you want to sign in on. It works once, for ${minutes} minutes.`;
+  // DEMO D2: a line after the lead when the caller has one (a link tied to the demo's "Keep this one").
+  const lead = `Open this link on the device you want to sign in on. It works once, for ${minutes} minutes.${opts.note === undefined ? "" : ` ${opts.note}`}`;
   const codeLine = "Or type this code on the page where you asked, in that same browser:";
   const foot = "Didn't ask? Ignore this email. Don't give this code or link to anyone, a person or an AI.";
   const text = `${lead}\n\n${link}\n\n${codeLine} ${code}\n\n${foot}\n`;

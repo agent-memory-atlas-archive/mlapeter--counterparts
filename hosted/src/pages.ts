@@ -42,7 +42,7 @@ import { HOOKS_KEYS_MAX, HOOKS_KEY_LABEL_MAX } from "./hooks-keys.js";
 import type { HooksKeyView, IssueResult } from "./hooks-keys.js";
 import type { Mailer } from "./egress.js";
 import { signInMail } from "./email.js";
-import { DEMO_KEEP_LOGIN_WORDS, DEMO_KEEP_WORDS } from "./demo.js";
+import { DEMO_KEEP_LOGIN_WORDS, DEMO_KEEP_MAIL_WORDS, DEMO_KEEP_SENT_WORDS, DEMO_KEEP_WORDS } from "./demo.js";
 import type { KeepOutcome } from "./demo.js";
 import type { Route } from "./server.js";
 import { foxHtml, sceneHtml } from "./fox.js";
@@ -1240,7 +1240,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         // or the page would say who has an account by how long it took.
         // Styled HTML with its plain text beside it (OB1); the link, code and expiry are the same in both.
         void opts.mailer
-          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes }) })
+          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes, ...(keepFor === null ? {} : { note: DEMO_KEEP_MAIL_WORDS }) }) })
           .catch(() => {
             // The page says the same thing either way; the failure is the operator's to see.
             try {
@@ -1257,9 +1257,11 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       // A Send again answered while busy (re-review of #923): its ask may have been refused, and a refused ask's dead
       // row is the browser's newest, so no code would work here. Said the same to everyone (busy is per request), no
       // code box: the first email's link is a token of its own and still works.
-      if (busy && form.get("again") === "1" && box.email.length > 0) sentPage(res, busyAgainLead(box.email), box, 200, SENT_WORDS_BUSY, true, false);
-      else if (busy) sentPage(res, busyLead(box.email), box, 200, SENT_WORDS_BUSY);
-      else sentPage(res, form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : sentLead(box.email), box);
+      // DEMO D2: in the keeping browser, where to finish so the memories come (for every address alike).
+      const keepLine = keepFor === null ? "" : `\n<p><strong>${escapeHtml(DEMO_KEEP_SENT_WORDS)}</strong></p>`;
+      if (busy && form.get("again") === "1" && box.email.length > 0) sentPage(res, busyAgainLead(box.email) + keepLine, box, 200, SENT_WORDS_BUSY, true, false);
+      else if (busy) sentPage(res, busyLead(box.email) + keepLine, box, 200, SENT_WORDS_BUSY);
+      else sentPage(res, (form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : sentLead(box.email)) + keepLine, box);
       return true;
     }
     if (p === "/login/code" && req.method === "POST") {

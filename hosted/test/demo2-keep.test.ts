@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { openDb } from "../../src/core/store/db.js";
 import { createApp } from "../src/app.js";
 import type { App } from "../src/app.js";
-import { DEMO_KEEP_WORDS, DEMO_WORDS, solveProof } from "../src/demo.js";
+import { DEMO_KEEP_MAIL_WORDS, DEMO_KEEP_SENT_WORDS, DEMO_KEEP_WORDS, DEMO_WORDS, solveProof } from "../src/demo.js";
 import { memoryMailer, memoryObjectStore } from "../src/egress.js";
 import { EnvKeyWrapper } from "../src/keys.js";
 import { ScriptedModel } from "../src/model.js";
@@ -152,7 +152,11 @@ async function keepAndAsk(r: Rig, b: Browser, email: string): Promise<{ link: st
   assert.equal(sent.status, 200);
   assert.equal(r.mail.sent.length, before + 1, "the sign-up page sent its email");
   const text = r.mail.sent.at(-1)!.text;
-  return { link: /https?:\/\/\S+/.exec(text)![0], code: /in that same browser: (\d{6})/.exec(text)![1]!, sentPage: await sent.text() };
+  // Up front: the page and the email say where to finish so the memories come (for every address alike).
+  const html = await sent.clone().text();
+  assert.ok(html.includes(DEMO_KEEP_SENT_WORDS.replace(/'/g, "&#39;")), "the check-your-email page's line");
+  assert.ok(text.includes(DEMO_KEEP_MAIL_WORDS), "the email's line");
+  return { link: /https?:\/\/\S+/.exec(text)![0], code: /in that same browser: (\d{6})/.exec(text)![1]!, sentPage: html };
 }
 
 /** Every byte of every file under `dir`. */
@@ -183,7 +187,7 @@ function demoTables(root: string): Record<string, number> {
   const db = openDb(join(root, "demo", "demo.sqlite"));
   try {
     const out: Record<string, number> = {};
-    for (const t of ["visitors", "lines", "kept", "keeping", "keep_links"]) out[t] = db.get<{ n: number }>(`SELECT count(*) AS n FROM ${t}`)!.n;
+    for (const t of ["visitors", "lines", "kept", "keeping", "keep_links", "keep_later"]) out[t] = db.get<{ n: number }>(`SELECT count(*) AS n FROM ${t}`)!.n;
     return out;
   } finally {
     db.close();
@@ -269,7 +273,7 @@ describe("Keep this one (DEMO D2)", () => {
     assert.equal(accounts.person(demoId), null);
     assert.equal(accounts.kindOf(demoId), null);
     assert.equal(existsSync(tenantDir(join(r.root, "tenants"), demoStore)), false);
-    assert.deepEqual(demoTables(r.root), { visitors: 0, lines: 0, kept: 0, keeping: 0, keep_links: 0 });
+    assert.deepEqual(demoTables(r.root), { visitors: 0, lines: 0, kept: 0, keeping: 0, keep_links: 0, keep_later: 0 });
     for (const w of [CHAT_SAID, CHAT_REPLIED]) assert.deepEqual(holds(filesUnder(join(r.root, "demo")), w), [], `${w} in demo/`);
     assert.equal(accounts.dayCounts.get("demo", new Date().toISOString().slice(0, 10), "kept"), 1);
     // The browser's demo cookie opens nothing now: a fresh visit.
@@ -282,6 +286,7 @@ describe("Keep this one (DEMO D2)", () => {
     const owner = new Browser(r.origin);
     const login = await (await owner.go("/login")).text();
     await owner.form("/login", { ...formFields(login, "/login")!, email: "member@example.com" });
+    assert.ok(!r.mail.sent.at(-1)!.text.includes(DEMO_KEEP_MAIL_WORDS), "an ordinary sign-in email says nothing of the demo");
     assert.equal((await pressLink(owner, /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0])).status, 303);
     const memberId = r.app.accounts.sessionPerson(owner.cookie("cp_session"))!;
     const memberStore = r.app.accounts.person(memberId)!.storeId!;
@@ -425,6 +430,40 @@ describe("Keep this one (DEMO D2)", () => {
     assert.equal(demoTables(r.root)["kept"], 1);
     r.model.push(() => ({ text: "Still here." }));
     assert.equal((await b.say("Hello?")).status, 200);
+
+    // A sign-in from the chatting browser to an account the keep did NOT make (pre-existing): nothing moves.
+    const other = new Browser(r.origin);
+    const otherLogin = await (await other.go("/login")).text();
+    await other.form("/login", { ...formFields(otherLogin, "/login")!, email: "older@example.com" });
+    assert.equal((await pressLink(other, /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0])).status, 303);
+    const olderId = r.app.accounts.sessionPerson(other.cookie("cp_session"))!;
+    const signInFrom = async (who: Browser, email: string): Promise<Response> => {
+      const page0 = await (await who.go("/login")).text();
+      assert.ok(formFields(page0, "/login") !== null, "signed out: the form");
+      await who.form("/login", { ...formFields(page0, "/login")!, email });
+      assert.ok(!r.mail.sent.at(-1)!.text.includes(DEMO_KEEP_MAIL_WORDS), "no keep pending: a plain email");
+      return pressLink(who, /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0]);
+    };
+    const wrong = await signInFrom(b, "older@example.com");
+    assert.equal(wrong.headers.get("location"), "/account", "a plain sign-in");
+    assert.equal(r.app.accounts.sessionPerson(b.cookie("cp_session")), olderId);
+    assert.equal(await memoryIn(r.app, r.app.accounts.person(olderId)!.storeId!, id), null, "never into an account the keep didn't make");
+    assert.equal(r.app.accounts.kindOf(demoId), "demo");
+    // THE RECOVERY: a sign-in to exactly that account, from the chatting browser, moves them, marked as at a press.
+    b.jar.delete("cp_session"); // signed out of the other account
+    const later = await signInFrom(b, "phone@example.com");
+    assert.equal(later.headers.get("location"), "/account?from=demo-moved");
+    assert.equal(r.app.accounts.sessionPerson(b.cookie("cp_session")), personId);
+    const moved = await r.app.tenants.withTenant(r.app.accounts.person(personId)!.storeId!, {}, (t, server) =>
+      t.serial(async () => {
+        const row = server.counterpart.store.row(id);
+        return row === undefined ? null : { body: row.body, saidBy: row.said_by, meta: JSON.parse(row.meta) as Record<string, unknown> };
+      }),
+    );
+    assert.deepEqual(moved, { body: "They keep a sourdough starter named Gus.", saidBy: "inferred", meta: moved?.meta });
+    assert.equal(moved!.meta["movedFrom"], "demo");
+    assert.equal(r.app.accounts.peopleOfKind("demo").length, 0, "the demo erased after");
+    assert.deepEqual(demoTables(r.root), { visitors: 0, lines: 0, kept: 0, keeping: 0, keep_links: 0, keep_later: 0 });
   });
 
   test("the demo's erase failing after every row landed: moved, and the sweep finishes the erase", async () => {
@@ -447,7 +486,7 @@ describe("Keep this one (DEMO D2)", () => {
     demo.eraseHeld = real;
     assert.equal(await r.app.demo!.sweep(), 1, "the next sweep takes it");
     assert.equal(r.app.accounts.peopleOfKind("demo").length, 0);
-    assert.deepEqual(demoTables(r.root), { visitors: 0, lines: 0, kept: 0, keeping: 0, keep_links: 0 });
+    assert.deepEqual(demoTables(r.root), { visitors: 0, lines: 0, kept: 0, keeping: 0, keep_links: 0, keep_later: 0 });
   });
 
   test("Keep needs a visitor and the site's origin", async () => {
