@@ -40,6 +40,10 @@
  * use, never support; no glimpse; never co-used). An id in more than one is
  * filed under the first of: ambient lane, `beliefs`, `asked`, `opened`.
  *
+ * FR2 PART A (2026-12-15, instrumentation): a rating may say `lineEnough` —
+ * the footnote's line alone was enough, unopened. Kept when it reads yes or
+ * no, else left out (unknown); it never refuses the score and moves nothing.
+ *
  * This file is pure: the lanes, the validation, the row and the plan of what
  * a call credits and links. The reads and the writes are `Counterpart#rateShown`'s.
  */

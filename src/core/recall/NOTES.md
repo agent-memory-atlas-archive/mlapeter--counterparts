@@ -2396,3 +2396,18 @@ The prompt hook and footnote ranking are untouched (no time window is read there
 - Parser-only replay, master against this branch: 513 logged recall questions 0 changed; LoCoMo 1,974
   0; BEAM 400 1 (the 11q0 question); HaluMem 3,189 2 ("during the dialogues from February to July
   2037", "during the language arts workshop on August 4th, 2029"). All three now read the stated time.
+
+## 2026-12-15 — FR2 part A: "the line alone was enough" beside each rating
+
+- Instrumentation for the footnote-line experiment (FR2 part B): how often a footnote did its work from its
+  line, unopened. Fable's read of the footnote data: most real use happens without opening, so opens and
+  boundary credit cannot judge a line; the rater can. FR1's check said the ratings can judge it.
+- Where ratings are collected: only `session_end`'s `rated` (chapter takes `drewOn`, not `rated`). The field is
+  an optional `lineEnough` on each item; the item schema carries the words ("The line alone was enough; I
+  didn't need to open it."), the Stop ask does not (it is paid every turn). +101 B on claude.ai's tool list.
+- Stored on the rating inside the `recall.rated` row's JSON: no store-format change. Loose read (booleans,
+  yes/no/true/false words); anything else is left out and the score still counts. Absent = unknown, so every
+  older row, and every `events.rolled` day summarized before it (its lane stats have no `lineEnough`), reads
+  unknown; `mergeRatings` and `lineEnoughOf` tolerate the old shape.
+- `probe-oq4`: a `line y/n/?` column on each lane row, and a `line alone enough, <lane>:` line with yes and no
+  by score 0–3, for lanes with any answer.
