@@ -2448,8 +2448,9 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
   P-E's "nothing is dated that early" was blocked by one unrelated row dated before the window, and TW1 looks only
   before. Not for an open start or end, "since", an anchor, a soft word, a clock, a window still to come (#904's rule:
   what is learned by now is all before it) or a question that is only time. The recall event says `time: "after"`.
-  Note: with (i), Bl092 itself now reads the coming 09-15, a window still to come, and stays empty (its gold is "no
-  information"); on the C store it loses P-E's 3 rows for the same reason.
+  Note: with (i), Bl092 itself reads the coming 09-15, a window still to come: on the W store it now shows "nothing
+  is dated or due then; the best 3 of 78 told before it" (its gold is "no information"); on the C store one row
+  dated without a day lies inside, so nothing is added there.
 - **(iii) Month anchors** (`mcp/facts.ts`, the event anchor). The anchor took the row's `occurred_on` first day, so an
   event dated 2024-05 was 04-29..05-03 while window membership reads the whole month. A month or a range is now all of
   it ± `FACTS_ANCHOR_DAYS`, and the time line names it ("→ 2024-05"); a day is unchanged, and a year-only date or a
@@ -2458,7 +2459,7 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
   questions (the owner's transcripts, Denver) 0 changed; LoCoMo 1,986 0; BEAM 400 1 (Bl092). No-model recall (the
   bridge's search, pages to 20 ids) on the OM-24/OM-25 stores: W (gpt-4.1-mini) LoCoMo 4 pages change, all (iii);
   BEAM 1 (Bl092, (i)); C (Opus) LoCoMo 7, all (iii); BEAM 1 (Bl092). HaluMem (OM-13, Opus, 3,467 at each store's
-  question clock): parser 0, recall 0. (ii) fires on none of the 8,239 pages: it is a live and unit-tested path, not
+  question clock): parser 0, recall 0. (ii) fires on none of the 8,239 pages; the told-before block (fix round) on 1, Bl092 W: it is a live and unit-tested path, not
   a board one. Of the 11 LoCoMo pages (iii) changes, the gold answer's words are on the page as often or more after
   (3 of the 7 C changes are ranges, beyond the review's "month"; kept, since none lost the gold).
 - **Doors.** Tests through MCP `recall` in `test/recall-om27a.test.ts`; four fail on master for what they check, the
