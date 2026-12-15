@@ -226,8 +226,8 @@ import { acceptsReflectedFeeling, keepCore, ownerNames, retireCore } from "./sle
 import { DAYS_END_JOURNAL_SHARE, MERGE_DEPTH, WRITER_JOURNAL_CHARS, WRITER_JOURNAL_SHARE, daySummaries, isOfDay, journalBlockChars } from "./self/writer.js";
 import { chapterSummaries } from "./self/summaries.js";
 import { claimKey, cutSentences, pageClaims } from "./self/page.js";
-import { MENTION_CUT_BODY, MENTION_CUT_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recordMentions } from "./self/mentions.js";
-import type { DayTold, MentionItem, Mentions } from "./self/mentions.js";
+import { MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recordMentions, shownBody } from "./self/mentions.js";
+import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
 import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, writeTitleCuts } from "./self/deleted-titles.js";
 import { setDownNote } from "./self/set-down.js";
 import type { SetDownTouched } from "./self/set-down.js";
@@ -2886,7 +2886,18 @@ export class Counterpart {
     // One walk per delivery (2026-10-10): the "Today, elsewhere" line and
     // the handoff pointer read the same chapters.
     if (this.delivering && this.deliveryWalk?.day === day) return this.deliveryWalk.chapters;
-    const out = chaptersBySession(this.store, { fromDay: Math.max(0, day - LAST_HERE_LIFE_DAYS + 1) });
+    // A chapter's sentences about a deleted memory stay out of its lines until they are cut (DEL2).
+    let pending: PendingKeys | null = null;
+    try {
+      pending = pendingKeys(this.store);
+    } catch {
+      pending = null;
+    }
+    const keys = pending;
+    const out = chaptersBySession(this.store, {
+      fromDay: Math.max(0, day - LAST_HERE_LIFE_DAYS + 1),
+      ...(keys === null || keys.chapters.size === 0 ? {} : { shown: (id: string, body: string) => shownBody(this.store, id, body, keys) }),
+    });
     if (this.delivering) this.deliveryWalk = { day, chapters: out };
     return out;
   }
@@ -3051,8 +3062,8 @@ export class Counterpart {
    * still be read the places are looked for again first, so a sentence
    * written since is found too. Never throws; counts what it cut.
    */
-  cutMentions(opts: { ids?: readonly string[]; by: "session" | "owner"; night: boolean; session?: string | null }): { items: number; page: number; summaries: number; handoffs: number; settled: number; pageWaits: boolean } {
-    const out = { items: 0, page: 0, summaries: 0, handoffs: 0, settled: 0, pageWaits: false };
+  cutMentions(opts: { ids?: readonly string[]; by: "session" | "owner"; night: boolean; session?: string | null }): { items: number; page: number; summaries: number; handoffs: number; chapters: number; settled: number; pageWaits: boolean } {
+    const out = { items: 0, page: 0, summaries: 0, handoffs: 0, chapters: 0, settled: 0, pageWaits: false };
     if (this.observer) return out;
     try {
       const want = opts.ids === undefined ? null : new Set(opts.ids);
@@ -3065,7 +3076,7 @@ export class Counterpart {
       }
       const ids = pending.map((i) => i.id);
       const items = readMentionItems(this.store).filter((i) => ids.includes(i.id));
-      const reason = "cut: what a deleted memory said";
+      const reason = MENTION_CUT_REVISE_REASON;
       // A PAGE HELD PAST ITS ROOM WAITS TO BE KEPT (`Self#keepHeldPage`, at a
       // run's end or a later boundary): a cut now would move the page's
       // version, and the keep would then refuse, losing the night's page. The
@@ -3118,6 +3129,25 @@ export class Counterpart {
           /* one handoff that will not read is left as it was */
         }
       }
+      // THE JOURNAL (DEL2): a chapter's sentences that mention it are cut from
+      // the episode, its headings kept; a journal left with no sentence at all
+      // told only of it, and is blanked and archived as a summary is.
+      for (const [row, keys] of merge((i) => i.chapters)) {
+        if (denied.has(row)) continue;
+        const r = this.store.row(row);
+        if (r === undefined || r.archived === 1) continue;
+        try {
+          const body = this.store.readProse(row).body;
+          const cut = cutSentences(body, (x) => keys.has(claimKey(x)));
+          if (cut.cut === 0) continue;
+          const empty = pageClaims(cut.body).length === 0;
+          this.store.revise(row, { body: empty ? MENTION_CUT_BODY : cut.body, reason, ...(r.model === null ? {} : { model: r.model }) });
+          if (empty) this.store.archive(row, MENTION_CUT_REASON);
+          out.chapters += 1;
+        } catch {
+          /* one journal that will not read is left as it was */
+        }
+      }
       // SETTLED ONLY WHERE NOTHING OF IT IS LEFT: an item is settled when no
       // place it names still holds one of its sentences — a page that waits,
       // a revise that threw, a summary that would not read keep it waiting.
@@ -3129,7 +3159,8 @@ export class Counterpart {
           const still =
             (page !== null && (holdsKey(page.body, pk) || (page.short !== null && holdsKey(page.short.body, pk)))) ||
             Object.entries(i.summaries).some(([row, ks]) => this.placeHolds(row, ks, true)) ||
-            Object.entries(i.handoffs).some(([row, ks]) => this.placeHolds(row, ks, false));
+            Object.entries(i.handoffs).some(([row, ks]) => this.placeHolds(row, ks, false)) ||
+            Object.entries(i.chapters).some(([row, ks]) => this.placeHolds(row, ks, true));
           if (!still) settled.add(i.id);
         }
       }
@@ -3137,7 +3168,7 @@ export class Counterpart {
       out.items = ids.length;
       out.settled = settled.size;
       markWakeBehind(this.store, "removal");
-      this.emit("self.mentions.cut", undefined, { items: out.items, page: out.page, summaries: out.summaries, handoffs: out.handoffs, settled: out.settled, pageWaits: out.pageWaits, night: opts.night });
+      this.emit("self.mentions.cut", undefined, { items: out.items, page: out.page, summaries: out.summaries, handoffs: out.handoffs, chapters: out.chapters, settled: out.settled, pageWaits: out.pageWaits, night: opts.night });
       return out;
     } catch {
       return out;

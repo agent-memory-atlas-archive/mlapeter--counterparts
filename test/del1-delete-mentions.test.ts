@@ -244,7 +244,7 @@ describe("the delete's answer says where else it is mentioned, by place only", (
     }
     // Undo: the memory is back; what was cut is not, and the answer says so.
     const u = await s.call("remember", { session: w.session, remove: { id: w.id, undo: true } });
-    expect(said(u)).toContain("What was already cut from my page, summaries or handoffs because of it isn't put back (earlier versions");
+    expect(said(u)).toContain("What was already cut from my page, journal, summaries or handoffs because of it isn't put back (earlier versions");
     expect(cp.store.readProse(w.id).body).toBe(VICTIM);
     expect(cp.self.page()?.body).not.toContain(PAGE_WORDS);
     expect(cp.store.getMeta(MENTIONS_KEY) ?? "").not.toContain(w.id);

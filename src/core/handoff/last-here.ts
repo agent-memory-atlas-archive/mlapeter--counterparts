@@ -118,7 +118,7 @@ const HEADING = /^## chapter \d+ — (?:[^\n]* · )?lived day \d+[ \t]*$/gm;
  * or after `fromDay` — one SQL-bounded walk. A row the owner removed is not
  * read. Never throws: a store that will not answer has no chapters.
  */
-export function chaptersBySession(store: Store, opts: { fromDay?: number } = {}): Map<string, ChapterHere> {
+export function chaptersBySession(store: Store, opts: { fromDay?: number; shown?: (id: string, body: string) => string } = {}): Map<string, ChapterHere> {
   const out = new Map<string, ChapterHere>();
   let ids: string[];
   let denied: Set<string>;
@@ -155,8 +155,11 @@ export function chaptersBySession(store: Store, opts: { fromDay?: number } = {})
       const writtenAt = row.updated_at ?? createdAt;
       const held = out.get(session);
       if (held !== undefined && held.writtenAt >= writtenAt) continue;
-      const { day } = latestChapter(row.body);
-      const first = firstChapter(row.body);
+      // A CHAPTER'S SENTENCES ABOUT A DELETED MEMORY (DEL2, `self/mentions.ts#shownBody`)
+      // are left out of its line until the night or "remove it now" cuts them.
+      const body = opts.shown === undefined ? row.body : opts.shown(id, row.body);
+      const { day } = latestChapter(body);
+      const first = firstChapter(body);
       out.set(session, {
         id,
         session,

@@ -210,6 +210,8 @@ import {
 } from "./deliberate.js";
 import type { ExcerptFocus } from "./deliberate.js";
 import { isTold } from "../../core/told.js";
+import { MENTION_CUT_REVISE_REASON, pendingKeys, shownBody } from "../../core/self/mentions.js";
+import { TITLE_CUT_REASON, TITLE_RESTORE_REASON } from "../../core/self/deleted-titles.js";
 import { readerNoteLine } from "../../core/reader-note.js";
 import { CODEX_HOST, CODEX_HOST_NAME } from "../hosts.js";
 
@@ -1511,12 +1513,15 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
 
   // ── near-duplicates, walked in order as far as this page needs ─────────
   const bodies = new Map<string, { title: string | null; body: string }>();
+  // A journal's, summary's or handoff's sentences about a deleted memory, left
+  // out as the wake leaves them until the night cuts them (DEL1, DEL2).
+  const pending = safe(() => pendingKeys(store), null);
   const read = (id: string): { title: string | null; body: string } | null => {
     const held = bodies.get(id);
     if (held !== undefined) return held;
     try {
       const doc = store.readProse(id);
-      const got = { title: doc.title ?? null, body: doc.body };
+      const got = { title: doc.title ?? null, body: pending === null ? doc.body : shownBody(store, id, doc.body, pending) };
       bodies.set(id, got);
       return got;
     } catch {
@@ -1861,12 +1866,21 @@ function factItem(
 
   // Earlier: in-place versions whose words differ, then `changed` pairs it holds.
   const earlier: EarlierVersion[] = [];
-  const versions = safe(() => store.versions(c.id), []);
+  const all = safe(() => store.versions(c.id), []);
+  // NOTHING FROM BEFORE A CUT (DEL1, DEL2): a version a deleted memory's cut
+  // kept holds the words or the title it took, and so may any before it.
+  let lastCut = -1;
+  all.forEach((v, i) => {
+    if (v.reason === MENTION_CUT_REVISE_REASON || v.reason === TITLE_CUT_REASON) lastCut = i;
+  });
+  const versions = all.slice(lastCut + 1).filter((v) => v.reason !== TITLE_RESTORE_REASON);
+  // The stored words, beside the shown ones: a version that differs only by what the reader leaves out is no earlier reading.
+  const stored = safe(() => store.row(c.id)?.body ?? doc.body, doc.body);
   for (const v of [...versions].reverse()) {
     // A journal's own appends are not earlier readings of it: each is the
     // current body's prefix (`episode-append` was listed until 2026-10-15),
     // and since then an append keeps no version at all (`store#appendBody`).
-    if (v.body.length === 0 || v.body === doc.body || v.reason === "episode-chapter" || v.reason === "episode-append") continue;
+    if (v.body.length === 0 || v.body === doc.body || v.body === stored || v.reason === "episode-chapter" || v.reason === "episode-append") continue;
     earlier.push({
       text: plainLine(v.title ?? v.body, 60),
       learned: v.learned_on.length > 0 ? v.learned_on : null,
