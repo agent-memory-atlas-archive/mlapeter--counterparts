@@ -1,0 +1,11 @@
+- **Feelings say how strongly again, and the latest feeling sets the weight.** Since 0.3.10 a feeling's
+  strength could be left out, and since 0.4.0 the published form had no way to say it, so nearly every
+  feeling sat at its ordinary strength: "felt" and "very felt" weighed the same, and almost nothing new
+  reached the core on feeling. A feeling now takes a level, `"self: moved (strong) — …"` (faint, mild, strong,
+  overwhelming), or a number (`moved 0.8`, which used to drop the feeling); "deeply moved" is read as moved,
+  strong, instead of an unplaced word. The tools, the end-of-session ask and the chat write-up ask say to name a
+  level when a feeling was more or less than ordinary, and a write whose feelings were all left ordinary says
+  so. When a feeling is recorded later on a memory (how it feels now, a reflection's, a dream's), that latest
+  recording alone sets its weight and "strongly felt", so an apology or new information can bring an old
+  memory's weight down; a settle over a felt memory asks how it sits now whenever it carries any weight.
+  Existing memories are not re-weighed, and no store-format change.

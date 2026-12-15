@@ -2755,3 +2755,14 @@ question's `answer` in the text alone.
   when a text item carries the same value.
 - **Who never gets it:** Claude Code (the 09-29 finding below), and any call whose own connection doesn't name its
   client.
+
+**MW1a, 2026-12-15: a feeling's level.** The string form reads a level after the word, `"self: moved (strong) — …"`
+(faint, mild, ordinary, strong, overwhelming, and a few synonyms: `store/feelings.ts#readLevelWord`), in the same
+parentheses as a core (`(calm, strong)`), a number (`moved 0.8`, `(0.8)`, `8/10`), and a level last after the
+nuance (`moved — the gift (strong)`, level only: a core there is the nuance's). `fixFeeling#readLevel` reads the words
+before the feeling (`deeply moved` → moved, strong; `strong relief` → relief, strong) only when what is left is a
+word this can place, and never takes apart a phrase on the wheel. The level rides on `FeelingInput.level` to
+`checkFeelings`, which sets the strength around the word's capped default (`levelStrength`: strong at least 0.65, so
+every word's "strong" passes the fast lane; mild and faint never do). A number always wins over a level. Bytes:
+claude.ai's list fell 11 B (30,831) because session_end's entry feelings there point at remember's; Claude Code's and
+Desktop's lists grew 202 B (both feelings fields and feelingsNow); the Stop ask grew 67 characters (pin 970).
