@@ -484,9 +484,10 @@ describe("4. the tool words for chat", () => {
     // refuses the keyword and the whole request with it), 30,727 B on 2026-12-04 (`eventDate`: at a repeat a date
     // alone moves this occurrence, recurring with it the series), 31,473 B on 2026-12-06 (P8 lane W:
     // session_end's entry eventDate carries the dated-obligation rule; `remind` plain only for what they said),
-    // 31,490 B on 2026-12-10 (DEL1: delete_memory's `now`, "remove it now").
+    // 31,490 B on 2026-12-10 (DEL1: delete_memory's `now`, "remove it now"),
+    // 31,591 B on 2026-12-15 (FR2 part A: session_end's rated item `lineEnough`, "the line alone was enough").
     // A ceiling at the size, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(31_490);
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(31_591);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));

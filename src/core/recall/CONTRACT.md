@@ -180,6 +180,10 @@ reply actually used reconsolidates, where in humans every retrieval does.
   for an id counts. `Counterpart#rateShown` writes one `recall.rated` row and **moves
   nothing**: no strength, ranking, credit, decay, link or judged mark. Read by
   `probe.ts#probeRatings` (`counterparts probe-oq4`). How the signal is used is decided later.
+  *Added 2026-12-15 (FR2 part A, instrumentation only):* a rating may carry `lineEnough`
+  (yes/no: the line alone was enough, unopened). Kept on the rating when it reads as yes or
+  no, else left out; never refuses the score; moves nothing. The reader counts it by lane and
+  score; a rating without it (every row and rolled day before it) reads unknown.
   *Amended 2026-10-19 — an experiment, not a ruling (the feedback loop; Mike: "err on too
   strong, so we can see what it looks like when it's actually happening"; check on ~10-22;
   revert by reverting the PR).* Trying the ratings as a door, to see whether the day starts

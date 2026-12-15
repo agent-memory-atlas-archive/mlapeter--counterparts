@@ -948,10 +948,20 @@ const DREW_ON_PRIVILEGE = {
  * it was shown, 0–3, so every footnote gets a feedback signal. The anchors are
  * `core/recall/rated.ts#RATING_ANCHORS`, word for word; what a score does is
  * the engine's row below (and the Stop ask's `RATE_CLAUSE` asks for it).
+ * `lineEnough` (FR2 part A, 2026-12-15) is asked only here, in the item's own
+ * words, not in the Stop ask (paid every turn); it is recorded, never acted on.
  */
 const RATED_PROPERTY = {
   type: "array",
-  items: { type: "object", properties: { id: { type: "string" }, score: { type: "integer", minimum: 0, maximum: 3 } } },
+  items: {
+    type: "object",
+    properties: {
+      id: { type: "string" },
+      score: { type: "integer", minimum: 0, maximum: 3 },
+      // FR2 part A (2026-12-15): optional; tells which footnote lines do their work unopened.
+      lineEnough: { type: "boolean", description: "The line alone was enough; I didn't need to open it." },
+    },
+  },
   description:
     "Each footnote shown since you last wrote, and each drewOn id: 0 noise (unrelated), 1 on topic but I didn't need it, 2 useful background, 3 changed what I did or said.",
 } as const;
@@ -959,7 +969,7 @@ const RATED_PROPERTY = {
 /** The claim `session_end` makes about `rated`. */
 const RATED_PRIVILEGE = {
   claim:
-    "`rated` is recorded, and (an experiment since 2026-10-19) each score is a use of the memory at its weight — 3 a full use, 2 most of one, 1 a quarter, 0 none — once a lived day, and each footnote the call leaves unrated since the last rating a glimpse; memories rated 2 or 3 (or otherwise used) since the last rating are linked together, and one rated 0 in two sessions within two weeks shows less readily in ambient recall until a later 2 or 3 or the two weeks pass. A memory archived, replaced or handed over as a handoff is scored but not credited. A belief the beliefs slot showed (since 2026-10-22) can be rated too: its score is a use of it, once a lived day, never support, nothing for a belief about me or us, never linked, and one left unrated is no glimpse. Only a memory this session was shown — a footnote, a loud memory, a belief, a recall answer, one it opened — can be rated; any other id, a score that is not an integer 0 to 3, or an entry with no id is refused by name, and its siblings still count. A call whose every rating is refused records nothing.",
+    "`rated` is recorded, and (an experiment since 2026-10-19) each score is a use of the memory at its weight — 3 a full use, 2 most of one, 1 a quarter, 0 none — once a lived day, and each footnote the call leaves unrated since the last rating a glimpse; memories rated 2 or 3 (or otherwise used) since the last rating are linked together, and one rated 0 in two sessions within two weeks shows less readily in ambient recall until a later 2 or 3 or the two weeks pass. A memory archived, replaced or handed over as a handoff is scored but not credited. A belief the beliefs slot showed (since 2026-10-22) can be rated too: its score is a use of it, once a lived day, never support, nothing for a belief about me or us, never linked, and one left unrated is no glimpse. Only a memory this session was shown — a footnote, a loud memory, a belief, a recall answer, one it opened — can be rated; any other id, a score that is not an integer 0 to 3, or an entry with no id is refused by name, and its siblings still count. A call whose every rating is refused records nothing. A rating's `lineEnough` (since 2026-12-15) is recorded beside it and does nothing; a value that is not yes or no is left out, and the score still counts.",
   mechanizedBy:
     "src/core/counterpart.ts#rateShown -> src/core/recall/rated.ts#readRatings (one recall.rated row) + #planRatedUse -> src/core/counterpart.ts#useRatings (resolveUse; Associate#deposit to the pending file) + src/core/recall/habituation.ts (gate.ts raises the bar)",
 };

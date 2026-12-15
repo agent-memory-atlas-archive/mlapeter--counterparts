@@ -2396,3 +2396,25 @@ The prompt hook and footnote ranking are untouched (no time window is read there
 - Parser-only replay, master against this branch: 513 logged recall questions 0 changed; LoCoMo 1,974
   0; BEAM 400 1 (the 11q0 question); HaluMem 3,189 2 ("during the dialogues from February to July
   2037", "during the language arts workshop on August 4th, 2029"). All three now read the stated time.
+
+## 2026-12-15 — FR2 part A: "the line alone was enough" beside each rating
+
+- Instrumentation for the footnote-line experiment (FR2 part B): how often a footnote did its work from its
+  line, unopened. Fable's read of the footnote data (12-10) asked for it as a yes/no beside the score, not a
+  fifth level, so old and new ratings stay comparable (902 of 1,171 useful ratings needed no open, 11-12). FR1's
+  ratings check (12-10): ratings can judge experiments with a correction; opens and boundary credit can't, since
+  ~85-90% of real footnote use works without an open.
+- Where ratings are collected: only `session_end`'s `rated` (chapter takes `drewOn`, not `rated`). The field is
+  an optional `lineEnough` on each item; the item schema carries the words ("The line alone was enough; I
+  didn't need to open it."), the Stop ask does not (it is paid every turn). +101 B on claude.ai's tool list.
+- Stored on the rating inside the `recall.rated` row's JSON: no store-format change. Loose read (booleans,
+  yes/no/true/false words); anything else is left out and the score still counts. Absent = unknown, so every
+  older row, and every `events.rolled` day summarized before it (its lane stats have no `lineEnough`), reads
+  unknown; `mergeRatings` and `lineEnoughOf` tolerate the old shape.
+- The schema says `boolean`; the yes/no/true/false words are only a fallback for hosts that send strings (the
+  server doesn't enforce the schema). A host that validates client-side never sends them.
+- Fill rate is the risk (review 12-15): the ask lives only in the item description, so raters may answer it
+  rarely and mostly when it's an easy yes. Read `probe-oq4`'s unknown share after ~3 days; under ~30% answered,
+  3-5 words in both per-turn ask clauses is the fix (a per-turn cost: Mike's call).
+- `probe-oq4`: a `line y/n/?` column on each lane row, and a `line alone enough, <lane>:` line with yes and no
+  by score 0–3, for lanes with any answer.
