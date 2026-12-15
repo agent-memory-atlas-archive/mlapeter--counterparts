@@ -43,16 +43,21 @@ export const TITLE_CUTS_KEY = "self.mentions.titles";
 /** Working defaults, held lightly (DEL2). */
 export const TITLE_QUOTE_TUNABLES = {
   /** The memory's title as a phrase of a longer title: at least this many words… */
-  PHRASE_WORDS: 2,
-  /** …and this many characters, normalized. */
-  PHRASE_CHARS: 10,
+  PHRASE_WORDS: 3,
+  /** …and this many characters, normalized (as `mentions.ts#TITLE_PHRASE_*`). */
+  PHRASE_CHARS: 15,
   /** A row's title as a phrase of the memory's: at least this many words… */
   PART_WORDS: 3,
   /** …covering at least this share of the memory title's words. */
   PART_SHARE: 0.6,
 };
 
-/** Lower case, straight quotes, letters and digits only, one space between words. */
+/**
+ * Lower case, straight quotes, letters and digits only, one space between
+ * words, and a light plural fold (a word of four letters or more loses one
+ * final "s", not "ss"): "prefer morning flight" and "prefers morning flights"
+ * read alike.
+ */
 export function normTitle(text: string): string {
   return text
     .normalize("NFKC")
@@ -60,7 +65,10 @@ export function normTitle(text: string): string {
     .replace(/[’‘]/g, "'")
     .replace(/'s\b/g, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
+    .trim()
+    .split(" ")
+    .map((w) => (w.length >= 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
+    .join(" ");
 }
 
 const words = (n: string): number => (n.length === 0 ? 0 : n.split(" ").length);
@@ -78,15 +86,32 @@ export function titleQuotes(candidate: string | null | undefined, memoryTitle: s
 }
 
 /**
- * The title a deleted memory is named by, for matching: its own, else its
- * first line when that is short enough to be a name. Null when neither.
+ * The title a deleted memory is named by, for matching: its own, or null. A
+ * memory with no real title cuts no titles (review of #1003: a first line is
+ * not a name, and would reach more than it should).
  */
 export function memoryTitleOf(doc: { title?: string | null; body: string } | null): string | null {
-  if (doc === null) return null;
-  const t = (doc.title ?? "").trim();
-  if (t.length > 0) return t;
-  const first = (doc.body.split("\n").find((l) => l.trim().length > 0) ?? "").trim();
-  return first.length > 0 && first.length <= 80 ? first : null;
+  const t = (doc?.title ?? "").trim();
+  return t.length > 0 ? t : null;
+}
+
+/**
+ * IS THE DELETED ROW ITSELF A CHAPTER OR A CHAPTER'S SUMMARY? Then its title
+ * is the episode's, shared by its siblings, and quoting it says nothing about
+ * them (review of #1003: on the live store a summary's delete would have cut
+ * 2.4 sibling titles on average, 30 at most). Such a delete cuts no titles and
+ * matches no sentence by its title.
+ */
+export function isChapterRow(row: { type: string; source: string | null } | undefined): boolean {
+  return row !== undefined && (row.type === "episode" || row.source === "episode");
+}
+
+/** How a chapter whose title was cut is listed: by its id, never by its first words (which may say what the memory said). */
+export const UNTITLED_CHAPTER = "untitled chapter";
+
+/** Every row whose title a delete cut, while its record stands (an undo drops it). Never throws. */
+export function titleCutRows(store: Pick<Store, "getMeta">): Set<string> {
+  return new Set([...readTitleCuts(store).values()].flat());
 }
 
 /**

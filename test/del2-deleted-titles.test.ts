@@ -160,7 +160,8 @@ describe("claude.ai: delete_memory reaches the listing", () => {
     // Every road a chat takes: the wake, recall by words, by meaning, by time, by id, the handoffs handle.
     const after = await wakeOf(s);
     expect(after).not.toContain(WORD);
-    expect(after).toContain(CHAPTER_KEEP);
+    // Listed by its id alone, never by its first words.
+    expect(after).toContain(`"untitled chapter" (${a.episode})`);
     expect(after).toContain(KEEP);
     for (const args of roads(a.episode)) {
       const r = answerOf(await s.call("recall", { session: b, ...args }));
@@ -235,6 +236,52 @@ describe("claude.ai: delete_memory reaches the listing", () => {
     expect(s.counterpart.store.row(a.episode)?.updated_at).toBe(written);
   });
 
+  test("a chapter whose first sentence says it in other words is listed by its id alone after the cut, through a plain wake (no publish after the delete)", async () => {
+    const s = server("claude.ai");
+    const sid = String(sc(await s.call("wake", {}))["session"]);
+    const victim = String(sc(await s.call("remember", { session: sid, kind: "fact", text: VICTIM, title: TITLE, about: "owner" }))["id"]);
+    const PARAPHRASE = "Sam likes to fly out early in the day, before the crowds.";
+    const ch = sc(await s.call("chapter", { session: sid, title: TITLE, text: `${PARAPHRASE} ${"We talked about hotels and trains for the week. ".repeat(6)}` }));
+    const episode = String(ch["episodeId"]);
+    // Published once, as a boundary does; never again by the test.
+    const before = await wakeOf(s);
+    expect(before).toContain(`"${TITLE}" (${episode}). ${PARAPHRASE}`);
+    const b = String(sc(await s.call("wake", {}))["session"]);
+    await s.call("recall", { session: b, ids: [victim] });
+    const del = await s.call("delete_memory", { session: b, id: victim });
+    // The paraphrase is no quote: nothing tells it, and it is not cut.
+    expect((sc(del)["alsoMentioned"] as { chapters?: unknown[] } | undefined)?.chapters ?? []).toEqual([]);
+    const plain = text(await s.call("wake", {}));
+    expect(plain).toContain(`"untitled chapter" (${episode})`);
+    expect(plain).not.toContain(WORD);
+    expect(plain).not.toContain("fly out early");
+    expect(plain).not.toContain(TITLE);
+  });
+
+  test("deleting a chapter's summary cuts no titles: its title is the episode's", async () => {
+    const s = server("claude.ai");
+    const a = await chatA(s);
+    const b = String(sc(await s.call("wake", {}))["session"]);
+    await s.call("recall", { session: b, ids: [a.summary] });
+    const del = await s.call("delete_memory", { session: b, id: a.summary });
+    expect(sc(del)["ok"]).toBe(true);
+    expect(sc(del)["titlesCut"]).toBeUndefined();
+    expect(s.counterpart.store.row(a.episode)?.title).toBe(TITLE);
+  });
+
+  test("a memory with no title of its own cuts no titles", async () => {
+    const s = server("claude.ai");
+    const sid = String(sc(await s.call("wake", {}))["session"]);
+    const untitledText = "Sam keeps a spare charger in the blue bag";
+    const victim = String(sc(await s.call("remember", { session: sid, kind: "fact", text: untitledText }))["id"]);
+    expect((s.counterpart.store.row(victim)?.title ?? "").length).toBe(0);
+    const ch = sc(await s.call("chapter", { session: sid, title: untitledText, text: `We packed. ${"The bags went by the door for the morning. ".repeat(6)}` }));
+    await s.call("recall", { session: sid, ids: [victim] });
+    const del = await s.call("delete_memory", { session: sid, id: victim });
+    expect(sc(del)["titlesCut"]).toBeUndefined();
+    expect(s.counterpart.store.row(String(ch["episodeId"]))?.title).toBe(untitledText);
+  });
+
   test("a chapter not named after it keeps its title", async () => {
     const s = server("claude.ai");
     const sid = String(sc(await s.call("wake", {}))["session"]);
@@ -269,6 +316,8 @@ describe("what counts as quoting a title", () => {
   test("exact or near-exact only", () => {
     expect(titleQuotes("Prefers morning flights", "Prefers morning flights")).toBe(true);
     expect(titleQuotes("prefers  morning-flights!", "Prefers morning flights")).toBe(true);
+    expect(titleQuotes("Prefer morning flight, again", "Prefers morning flights")).toBe(true);
+    expect(titleQuotes("Lisbon trip and more", "Lisbon trip")).toBe(false);
     expect(titleQuotes("Prefers morning flights — chapter 2", "Prefers morning flights")).toBe(true);
     expect(titleQuotes("Sam's Lisbon trip", "Lisbon trip in May")).toBe(false);
     expect(titleQuotes("Morning flights", "Prefers morning flights over late ones")).toBe(false);

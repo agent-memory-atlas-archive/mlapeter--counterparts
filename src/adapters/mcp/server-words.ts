@@ -597,7 +597,7 @@ export function reflectLaunchHowFor(host: string): string {
  * it, and told the person the listing stayed. The line it read was the old
  * one; the next wake's leaves it out. Said on every delete.
  */
-export const SHOWN_BEFORE_NOTE = "Lines shown earlier in this conversation that named it (the wake's, a recall's) are from before the delete; from now on they leave it out.";
+export const SHOWN_BEFORE_NOTE = "Lines shown earlier in this conversation that named it are from before the delete; the wake and recall no longer show this memory.";
 
 export function deletedNote(title: string, erasedBy: "hosted" | "local"): string {
   return erasedBy === "hosted"

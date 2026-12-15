@@ -41,7 +41,7 @@ import { liveHandoffRows } from "../handoff/index.js";
 import type { Store } from "../store/index.js";
 import { claimKey, cutSentences, pageClaims } from "./page.js";
 import type { SelfPage } from "./page.js";
-import { normTitle } from "./deleted-titles.js";
+import { isChapterRow, normTitle } from "./deleted-titles.js";
 import { contentWords } from "./set-down.js";
 import { summaryOf } from "./summaries.js";
 
@@ -197,7 +197,8 @@ function distinctive(store: Store, text: string, page: string | null): Set<strin
  */
 export function mentionMatcher(store: Store, id: string, doc: MemoryWords | null, page: string | null = null): (sentence: string) => boolean {
   const keys = doc === null ? new Set<string>() : distinctive(store, `${doc.title ?? ""}\n${doc.body}`, page);
-  const title = quotableTitle(doc);
+  // A chapter's or summary's title is its episode's: quoting it is no mention of this row (review of #1003).
+  const title = isChapterRow(store.row(id)) ? null : quotableTitle(doc);
   return (sentence) => {
     if (sentence.includes(id)) return true;
     if (title !== null && quotesTitle(sentence, title)) return true;

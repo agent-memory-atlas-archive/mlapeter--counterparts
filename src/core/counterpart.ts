@@ -228,7 +228,7 @@ import { chapterSummaries } from "./self/summaries.js";
 import { claimKey, cutSentences, pageClaims } from "./self/page.js";
 import { MENTION_CUT_BODY, MENTION_CUT_REASON, MENTION_CUT_REVISE_REASON, NO_MENTIONS, dropMentions, holdsKey, findMentions, markMentions, pendingKeys, pendingMentions, readMentionItems, recordMentions, shownBody } from "./self/mentions.js";
 import type { DayTold, MentionItem, Mentions, PendingKeys } from "./self/mentions.js";
-import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, writeTitleCuts } from "./self/deleted-titles.js";
+import { TITLE_CUT_REASON, TITLE_RESTORE_REASON, isChapterRow, memoryTitleOf, readTitleCuts, rowsQuotingTitle, titleBeforeCut, titleCutRows, writeTitleCuts } from "./self/deleted-titles.js";
 import { setDownNote } from "./self/set-down.js";
 import type { SetDownTouched } from "./self/set-down.js";
 import { withNightLine, withTodaySoFar } from "./self/briefing.js";
@@ -2894,9 +2894,12 @@ export class Counterpart {
       pending = null;
     }
     const keys = pending;
+    // A chapter whose title a delete cut is listed by its id alone (`UNTITLED_CHAPTER`), never by its first words.
+    const untitled = titleCutRows(this.store);
     const out = chaptersBySession(this.store, {
       fromDay: Math.max(0, day - LAST_HERE_LIFE_DAYS + 1),
       ...(keys === null || keys.chapters.size === 0 ? {} : { shown: (id: string, body: string) => shownBody(this.store, id, body, keys) }),
+      ...(untitled.size === 0 ? {} : { untitled }),
     });
     if (this.delivering) this.deliveryWalk = { day, chapters: out };
     return out;
@@ -3212,6 +3215,7 @@ export class Counterpart {
     const out = { chapters: 0, summaries: 0 };
     try {
       if (this.observer) return out;
+      if (isChapterRow(this.store.row(id))) return out;
       const title = memoryTitleOf(doc);
       if (title === null) return out;
       const rows = rowsQuotingTitle(this.store, id, title);

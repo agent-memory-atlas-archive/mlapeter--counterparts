@@ -88,7 +88,8 @@ describe("DEL2 on hosted: delete_memory takes the title off the chapter named af
     await publish();
     for (const w of await wakes(r, url, c.access, made.key)) {
       assert.ok(!w.includes(WORD), `a wake door still names it: ${w}`);
-      assert.ok(w.includes(CHAPTER_KEEP), w);
+      // Listed by its id alone: its first words may say what the memory said.
+      assert.ok(/untitled chapter\\?" \(epi_/.test(w) && w.includes(`(${episode})`), w);
     }
     const title = await r.app.tenants.withTenant(storeId, {}, async (_t, server) => server.counterpart.store.row(episode)?.title ?? null);
     assert.equal(title, null);
