@@ -124,7 +124,8 @@ describe("tool descriptions, as a host that serves only the first 2,048 characte
       expect(entry["saidBy"]?.enum).toEqual(["owner", "self", "inferred"]);
       expect(entry["occurredOn"]).toBeDefined();
       expect(entry["status"]?.enum).toContain("planned");
-      expect(String(def["description"])).toContain("Do NOT save refused calls unless the person raised it.");
+      // DIR3 (2026-12-15): claude.ai's says it as a fact, not an order.
+      expect(String(def["description"])).toContain(host === CLAUDE_AI_HOST ? "A refused call is worth keeping when the person raised it." : "Do NOT save refused calls unless the person raised it.");
     }
   });
 

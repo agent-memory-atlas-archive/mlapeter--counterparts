@@ -84,8 +84,11 @@ export interface PagesOptions {
   readonly onSignup?: (personId: string, storeId: string) => Promise<void>;
   /** A sign-up made a person (AL1: the spots alert's check). Not awaited; a throw is swallowed. */
   readonly onCreated?: (personId: string) => void;
-  /** EM1: a sign-up made a person: its welcome email, once (`onboarding.ts`). Not awaited; a throw is swallowed. */
-  readonly onWelcome?: (personId: string) => void;
+  /**
+   * EM1: a sign-up made a person: its welcome email, once (`onboarding.ts`). The send is not awaited; a throw is
+   * swallowed. DIR3: `signIn` first awaits one local read (`pendingClaudeAi`) when `next` is an Allow page.
+   */
+  readonly onWelcome?: (personId: string, how: { readonly claudeAiConnect: boolean }) => void;
   /** Export (step 5): a file to send, and how to clean it up. */
   readonly exportStore?: (personId: string) => Promise<{ readonly path: string; readonly filename: string; readonly cleanup: () => void }>;
   /** The readable download (OWN1): the markdown tree, zipped; a file to send, and how to clean it up. */
@@ -108,6 +111,8 @@ export interface PagesOptions {
   readonly onDeleteMailFailed?: (storeId: string | null) => void;
   /** ACC2: the app a pending OAuth sign-in is for (`oauth.ts#pendingLabel`), for "Use a different email"'s sign-in line. */
   readonly pendingLabel?: (uid: string) => Promise<string | null>;
+  /** DIR3: is a pending OAuth sign-in a claude.ai connect (`oauth.ts#pendingClaudeAi`)? For the welcome's directory lines. */
+  readonly pendingClaudeAi?: (uid: string) => Promise<boolean>;
   /** Origins a browser may read `/spots` from (SU1). Default `SPOTS_ORIGINS`: the site only. */
   readonly spotsOrigins?: readonly string[];
   /** How long a download's sending may take before it is cut off (OWN1). Default `EXPORT_SEND_MS`. */
@@ -1010,7 +1015,12 @@ ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtm
         /* a note, not a gate */
       }
       try {
-        opts.onWelcome?.(used.personId);
+        if (opts.onWelcome !== undefined) {
+          // DIR3: a sign-up made inside a claude.ai connect (`next` is its Allow page) may be a directory arrival.
+          const uid = /^\/oauth\/allow\/([^/?#]+)/.exec(next)?.[1];
+          const claudeAiConnect = uid === undefined ? false : ((await opts.pendingClaudeAi?.(uid).catch(() => false)) ?? false);
+          opts.onWelcome(used.personId, { claudeAiConnect });
+        }
       } catch {
         /* an email, not a gate */
       }

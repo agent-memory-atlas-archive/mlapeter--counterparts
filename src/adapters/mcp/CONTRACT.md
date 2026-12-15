@@ -213,6 +213,11 @@ actually wrote (chapter), the written self page or the version a write to it pro
    read-only, their writes being bookkeeping) and its own `delete_memory` (`CLAUDE_AI_DELETE`,
    destructive), which carries `remember`'s `remove` there, so `remember` only adds. The test now
    holds served = none and engine = the base's rows.
+   **And since DIR3 (2026-12-15) it says facts, not orders.** The directory's review criteria
+   ("describe what the tool does, and don't tell Claude how to behave"): claude.ai's negative
+   examples carry no "Do NOT" (each said as a fact about the tool, the test holds it),
+   remember's reading sentence there drops "word for word", and `self_page`, `scope` and
+   `reflect` carry `destructiveHint` too. Every other host's words are unchanged.
    **`recall` loads up front on Claude Code (2026-11-13).** Claude Code defers MCP tools behind
    its tool search unless a `tools/list` entry carries `"_meta": {"anthropic/alwaysLoad":
    true}`, and cuts an up-front tool's description at 4,096 characters (its docs, MCP page,

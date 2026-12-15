@@ -590,6 +590,9 @@ const OWN_PLUMBING_NEGATIVE = "Do NOT save refused calls unless the person raise
  */
 export const REMEMBER_READING =
   "Reading: the lines that struck you word for word, with who wrote them; past the main point, what surprised you or what they'd care about, each its own memory. What you took from it in your own words is worth keeping, labelled a paraphrase: not being word for word is no reason to drop it. A striking claim you couldn't check is kept, marked unverified. Your reaction is its own memory.";
+/** DIR3 (O12): claude.ai's `remember` reading sentence, softer: no "word for word". */
+export const CLAUDE_AI_REMEMBER_READING =
+  "From something read together: a line that struck you, quoted with who wrote it, or what you took from it, labelled a paraphrase; a striking claim you couldn't check, marked unverified; your reaction, its own memory.";
 export const SESSION_END_READING =
   "From a reading: past the main point, what surprised you or they'd care about, each its own entry; a paraphrase kept, labelled so; a striking claim you couldn't check kept, marked unverified.";
 
@@ -1860,8 +1863,9 @@ export const CLAUDE_AI_WAKE: ToolSpec = {
   admission:
     "At the start of a conversation, once: when the person's setup asks for it, or before you answer anything that needs your memory of them, the past, or work in progress. Pass the session id it returns as `session` on every later call in this conversation. Once a day, the first conversation's wake may say to run the night's memory work (the dream tool) before you reply, or to ask the person first, as their dreaming setting says. Nothing tells this memory when a conversation ends, so what is worth keeping is saved as it comes up, with `remember`.",
   negativeExamples: [
-    "Do NOT present what `recall` returned before a wake as the full record: it is a slice. The wake carries what is due, what is open and the recent days.",
-    "Do NOT call it again later in the same conversation to refresh what you know — it starts a new session. Ask `recall` a question (with a mode) instead.",
+    // DIR3 (2026-12-15): said as facts about the tool, not as orders (the directory's review criteria).
+    "Before a wake, what `recall` returns is a slice: the wake carries what is due, what is open and the recent days.",
+    "Each call starts a new session; later in a conversation, `recall` answers what you need to know.",
   ],
   privileges: [
     {
@@ -1937,8 +1941,10 @@ function withClaudeAiSession(spec: ToolSpec): ToolSpec {
  * it runs the night.
  * The every-host words — "the day's dream line", "a background agent", "Do
  * NOT run the dream yourself in this conversation" — would fight the
- * routine's own prompt. A replaced negative still says "Do NOT", and the
- * list is chosen by the server's host (`toolListFor`), never a client's name.
+ * routine's own prompt. The list is chosen by the server's host
+ * (`toolListFor`), never a client's name. Since DIR3 (2026-12-15) every
+ * negative here is a fact about the tool, not a "Do NOT" (the directory's
+ * review criteria: describe what the tool does, don't tell Claude how to behave).
  */
 export const CLAUDE_AI_WORDS: Readonly<
   Partial<Record<ToolName, { readonly summary?: string; readonly admission?: string; readonly negativeExamples?: readonly string[] }>>
@@ -1947,34 +1953,48 @@ export const CLAUDE_AI_WORDS: Readonly<
     summary:
       "Save to long-term memory, in the moment: something about the person, a decision, how they like to work, a plan or promise with its date, how the conversation felt, a line that struck you and why. Nothing reads the conversation afterwards: what isn't saved here or in a chapter is not kept. One idea per call; keep the exact words when they matter.",
     // DIR1: "Err toward too many" said as what it rests on (unused memories fade), not as a push.
-    admission:
-      `As it comes up, not saved for the end: nothing on claude.ai asks at the end of a conversation. Small things too: unused memories fade on their own. ${REMEMBER_READING} Leave salience unset for routine things.`,
+    // DIR3 (O12): the every-host "Reading:" sentence said softer here, without "word for word".
+    admission: `As it comes up, not saved for the end: nothing on claude.ai asks at the end of a conversation. Small things too: unused memories fade on their own. ${CLAUDE_AI_REMEMBER_READING} Leave salience unset for routine things.`,
+    negativeExamples: [
+      "Each call holds one idea: a quote, a fact and a decision are three memories.",
+      'A plan not yet done is status "planned".',
+      "A refused call is worth keeping when the person raised it.",
+    ],
   },
   recall: {
     summary:
       "Search your long-term memory on purpose: what you remember about the person, past conversations, a project, a plan, beyond what the wake brought. One kind of ask per call: a question with a mode (facts or meaning), ids to read memories whole, or a handle (an id or an exact title) to read one.",
     admission:
       'When the conversation needs something you have reason to believe is in memory and the wake did not bring it, or the whole of a memory you saw only a line of. Mode "facts" for what happened, who said it, when, and whether it still holds; "meaning" for how something went or felt, or what it adds up to.',
+    negativeExamples: [
+      "A duplicate is refused at the write, so nothing needs checking before a save.",
+      "A handle is matched exactly: one that doesn't resolve is answered not-found, never with a fuzzy search.",
+      "A question and ids don't go together: ids come from an earlier result, not a second search.",
+      "A question needs a mode: there is no default, and a call without one is refused, naming both.",
+    ],
   },
   // The words tool search matches on here lead (OL1b item 4): memory, status.
   status: {
     summary: "Memory status: how much long-term memory holds, of what kinds, what faded and what was deleted. Counts only.",
+    negativeExamples: ["It returns no bodies and no ids, so it finds no memory."],
   },
   session_end: {
     summary:
       "Save several memories at once: what caught your attention since you last wrote, one idea per entry, in your own words. A tool result asks for this once a conversation has gone on a while; `chapter` is the other half.",
     admission:
       `When a tool result asks for a write-up. ${SESSION_END_READING} Add an entry that \`updates\` anything dated or open now done.`,
-    // There is no end-of-session ask here: the chat's says where the id comes from.
-    negativeExamples: SESSION_END.negativeExamples.map((n) =>
-      n.includes("session id") ? "Do NOT pass another conversation's session id, or one you guessed at: pass this conversation's, from wake." : n,
-    ),
+    // There is no end-of-session ask here; `session` says where the id comes from (DIR3: facts, not orders).
+    negativeExamples: ["Each entry holds one idea; a turn-by-turn retelling is not a memory.", "A refused call is worth keeping when the person raised it."],
   },
   chapter: {
     summary:
       "Write a chapter of this conversation into your journal: what happened and how it went, in your own voice, any length. It stays open: add to it when something later belongs in it.",
     admission:
       "When the conversation is wrapping up, when a tool result asks for a write-up, and again when something happens that the chapter you wrote does not contain.",
+    negativeExamples: [
+      "It is not a build log or status report, and not a place for memories: those go through `remember` or `session_end`.",
+      "A short true chapter is worth more than a deep-sounding one.",
+    ],
   },
   // Shortened with the base words in trim PR 2, keeping their meaning (OL1c, HN1).
   dream: {
@@ -1983,9 +2003,9 @@ export const CLAUDE_AI_WORDS: Readonly<
     admission:
       "Call `launch` when the person asks you to dream, when the wake says this conversation runs the night (then reply), or in their night routine; it returns the night's procedure as text, its calls on the same session. `setting`: off for 'no dreams', ask to be asked first, auto for once a day on its own; `decline` for not today.",
     negativeExamples: [
-      "Do NOT start a dream nobody asked for: only on the person's word, when the wake says this conversation runs the night, or in their routine.",
-      "Do NOT save what a dream did as something that happened: tell it as a dream.",
-      "Do NOT use `propose` to correct or delete a memory.",
+      "A dream starts on the person's word, when the wake says this conversation runs the night, or in their routine.",
+      "What a dream did is a dream, kept in its journal, not something that happened.",
+      "`propose` is not for correcting or deleting a memory.",
     ],
   },
   reflect: {
@@ -1993,6 +2013,20 @@ export const CLAUDE_AI_WORDS: Readonly<
       "Reflection, usually after the dream: a few quiet minutes on yourself, the person and the two of you, citing the memories your thoughts rest on. It keeps an entry, may rewrite your self page and leave a short morning share. Phases: `launch` (on its own), `begin`, `part`, `finish` (the run's own), `settle`, `told`, `close`, `reopen`.",
     admission:
       "After a dream (in the day's first chat or their night routine), the run calls `begin` and `finish` as its steps say. On its own, call `launch` when the person asks you to reflect, or when the wake says a reflection was cut off; it returns the procedure as text. `told` only for a share your own `launch` handed back; `close` or `reopen` only on the person's word.",
+    negativeExamples: [
+      "A quiet night is a short entry that cites nothing.",
+      "A thought about the owner is kept as a thought, not a fact about them; a dreamed gist is not cited for the self page.",
+    ],
+  },
+  self_page: {
+    negativeExamples: [
+      "Today belongs in a chapter and open work in the wake, not here.",
+      "`body` replaces the whole page: a write starts from a read, changes only what moved, and passes the read's version as ifVersion.",
+      "The page is read at every wake, for months.",
+    ],
+  },
+  meet: {
+    negativeExamples: ["Mid-task, it is offered once, not started unasked."],
   },
 };
 
@@ -2014,11 +2048,12 @@ export const CLAUDE_AI_SCOPE: ToolSpec = {
   summary:
     "Turn memory on or off. One account is one memory: they can pause it or turn it off, and back on. Read whether it is on, observer (reads only), off, paused, or unset (on), and set it when the person says. It writes no memory and reads none.",
   admission:
-    "Call it to READ when the person asks whether memory is on; call it to SET the moment they say 'pause it', 'just read', 'turn it off' or 'turn it back on'.",
+    "To read, when the person asks whether memory is on; to set, when they say 'pause it', 'just read', 'turn it off' or 'turn it back on'.",
+  // DIR3: facts about the tool, not orders; the consent line kept as a fact.
   negativeExamples: [
-    "Do NOT call it to remember something — that is `remember`, and this tool stores no content of any kind.",
-    "Do NOT pause memory or turn it off unless the person says so; the choice is theirs, not yours to guess.",
-    "Do NOT call it repeatedly to check state; the setting changes only when somebody changes it.",
+    "It stores no content of any kind: saving is `remember`.",
+    "Pausing memory or turning it off is the person's choice, set on their word.",
+    "The setting changes only when somebody changes it.",
   ],
   privileges: [
     {
@@ -2272,10 +2307,11 @@ export const CLAUDE_AI_DELETE: ToolSpec = {
   annotations: annotate("Delete a memory", { readOnly: false, destructive: true }),
   summary: `Delete one memory the person asks you to delete. It is hidden at once and erased for good after 24 hours; until then \`undo: true\` brings it back, and recall "${DELETED_HANDLE}" lists what waits to be erased.`,
   admission:
-    "Only when the person asks to delete a memory: pass its id (one shown in this conversation) after saying which memory it is; if more than one could be meant, ask first. Tell them what the result says.",
+    "When the person asks to delete a memory: by the id of one shown in this conversation, once it is clear which memory they mean (if more than one could be meant, the person picks). The result says what was done, in words for them.",
+  // DIR3: facts about the tool, not orders.
   negativeExamples: [
-    "Do NOT delete a memory the person did not ask you to delete, or to tidy up: unused memories fade on their own.",
-    "Do NOT use it to correct a memory: save the correction with `remember` and `updates`.",
+    "It is for what the person asked to delete, not for tidying up: unused memories fade on their own.",
+    "A correction is saved with `remember` and `updates`, not a delete.",
   ],
   privileges: [
     {
@@ -2311,14 +2347,22 @@ export const CLAUDE_AI_DELETE: ToolSpec = {
  *   words, wired to a memory only if it is then opened), and the use credit at
  *   the boundary, by which a memory opened or quoted fades a little slower. No
  *   memory's words, marks or links change.
- * `delete_memory` is destructive; `dream` stays destructive (its `undo`). Every
- * other writer archives what it replaces, so it stays not destructive. Titles:
+ * `delete_memory` is destructive; `dream` stays destructive (its `undo`).
+ * DIR3 (2026-12-15, O13; the review criteria's wider reading of "destructive":
+ * a call that overwrites or ends something): `self_page` (a write replaces the
+ * whole page), `scope` (pauses or turns memory off) and `reflect` (`close`,
+ * and a finish that may rewrite the self page) carry it too, though each keeps
+ * what it replaces. Not split into read and write tools: that adds bytes and
+ * approvals. Every other writer adds, so it stays not destructive. Titles:
  * `session_end`'s says what it does on a host with no session end.
  */
 export const CLAUDE_AI_ANNOTATIONS: Readonly<Partial<Record<ToolName, Partial<ToolAnnotations>>>> = {
   status: { readOnlyHint: true, idempotentHint: true },
   recall: { readOnlyHint: true, idempotentHint: true },
   session_end: { title: "Save several memories" },
+  self_page: { destructiveHint: true },
+  scope: { destructiveHint: true },
+  reflect: { destructiveHint: true },
 };
 
 function withClaudeAiAnnotations(spec: ToolSpec): ToolSpec {

@@ -18,6 +18,7 @@
  */
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
+import { cameThroughSite } from "./directory-arrival.js";
 import { SUPPORT_REPLY_TO, nudgeMail, welcomeMail } from "./email.js";
 import { unsubscribeHeaders } from "./unsubscribe.js";
 
@@ -31,11 +32,13 @@ export interface OnboardingOptions {
   readonly connected: (personId: string) => boolean;
   /** A send that failed, by the person's store (the caller tags it); never the address. */
   readonly onFailed?: (which: "welcome" | "nudge", storeId: string | null) => void;
+  /** DIR3: is the claude.ai plugin's download offered to this person? Absent: no. */
+  readonly pluginOffered?: (personId: string) => boolean;
 }
 
 export interface Onboarding {
   /** A sign-up just made this person: the welcome, once. Not awaited by the page; never rejects. */
-  welcome(personId: string): Promise<void>;
+  welcome(personId: string, how?: { readonly claudeAiConnect: boolean }): Promise<void>;
   /** The timer's pass: every nudge now due, within the hour's cap. Resolves to how many were sent. Never rejects. */
   sweep(): Promise<number>;
 }
@@ -66,10 +69,13 @@ export function onboarding(opts: OnboardingOptions): Onboarding {
   };
   let sweeping = false;
   return {
-    async welcome(personId: string): Promise<void> {
+    async welcome(personId: string, how?: { readonly claudeAiConnect: boolean }): Promise<void> {
       try {
         if (!accounts.claimWelcome(personId)) return;
-        if (!(await send(personId, welcomeMail))) failed("welcome", personId);
+        // DIR3: a sign-up made inside a claude.ai connect that didn't come through the site (a directory arrival)
+        // gets the instructions' and the plugin's lines too. Any other welcome is as it was (WARM1: AI-neutral).
+        const directory = how?.claudeAiConnect === true && !cameThroughSite(accounts.attributionOf(personId)) ? { plugin: opts.pluginOffered?.(personId) === true } : undefined;
+        if (!(await send(personId, (origin, stop) => welcomeMail(origin, stop, directory)))) failed("welcome", personId);
       } catch {
         failed("welcome", personId);
       }

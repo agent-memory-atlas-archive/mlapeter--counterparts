@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import * as oauth from "oauth4webapi";
 
 import { RECONNECT_CLAUDE_HTML } from "../src/pages.js";
-import { tempRoot } from "./helpers.js";
+import { pressLink, tempRoot } from "./helpers.js";
 import { Browser, CALLBACK, CLAUDE_CODE_CIMD, CLAUDE_CODE_CIMD_URL, connect, csrfOf, insecure, rig, signInByLink } from "./oauth-rig.js";
 import type { Rig } from "./oauth-rig.js";
 
@@ -122,8 +122,21 @@ describe("BACK1: come back after Allow", () => {
     assert.ok(html.includes('<nav class="cp-tabs"'));
   });
 
+  /** `signInByLink`, with the site's `land` on the form when one is given (SA1). */
+  async function signUpVia(r: Rig, b: Browser, email: string, invite: string, next: string, land: string | null): Promise<void> {
+    if (land === null) {
+      await signInByLink(r, b, email, invite, next);
+      return;
+    }
+    const form = await (await b.go(`/login?next=${encodeURIComponent(next)}&land=${encodeURIComponent(land)}`)).text();
+    const before = r.mail.sent.length;
+    await b.form("/login", { csrf: csrfOf(form), email, invite, tz: "America/Denver", next, land });
+    assert.equal(r.mail.sent.length, before + 1, "a link was mailed");
+    await pressLink(b, /https?:\/\/\S+/.exec(r.mail.sent.at(-1)!.text)![0]);
+  }
+
   /** An app starts a sign-in in `b` (signed in as `email` by the way); the Allow page's HTML, the browser at its door. */
-  async function allowHtml(r: Rig, b: Browser, o: { clientId?: string; redirectUri: string; email: string; invite?: string }): Promise<string> {
+  async function allowHtml(r: Rig, b: Browser, o: { clientId?: string; redirectUri: string; email: string; invite?: string; land?: string | null }): Promise<string> {
     let clientId = o.clientId;
     if (clientId === undefined) {
       const reg = await fetch(`${r.origin}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: [o.redirectUri], client_name: "Claude" }) });
@@ -147,7 +160,8 @@ describe("BACK1: come back after Allow", () => {
     assert.equal(res.status, 303);
     const allowPath = new URL(res.headers.get("location")!, r.origin).pathname;
     const first = await b.go(allowPath);
-    if (first.status === 303) await signInByLink(r, b, o.email, o.invite ?? "", allowPath);
+    // A site sign-up by default (the site's links to /login carry `land`); DIR3's directory arrival passes land: null.
+    if (first.status === 303) await signUpVia(r, b, o.email, o.invite ?? "", allowPath, o.land === undefined ? "/claude-ai/" : o.land);
     const page = await b.go(allowPath);
     assert.equal(page.status, 200);
     const html = await page.text();
@@ -171,7 +185,8 @@ describe("BACK1: come back after Allow", () => {
   test("the Allow page, first connect from ChatGPT: the line", async () => {
     const r = await open();
     r.cimd.set(CHATGPT.client_id, CHATGPT);
-    const html = await allowHtml(r, new Browser(r.origin), { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0]!, email: "gpt@example.com", invite: r.app.accounts.createInvite().code });
+    // No site sign-up (`land`): a ChatGPT connect keeps the line all the same (DIR3 changes claude.ai's only).
+    const html = await allowHtml(r, new Browser(r.origin), { clientId: CHATGPT.client_id, redirectUri: CHATGPT.redirect_uris[0]!, email: "gpt@example.com", invite: r.app.accounts.createInvite().code, land: null });
     assert.ok(html.includes(LINE));
   });
 

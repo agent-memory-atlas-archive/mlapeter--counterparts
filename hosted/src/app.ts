@@ -448,6 +448,8 @@ export function createApp(opts: AppOptions): App {
           publicOrigin,
           unsubscribeUrl: (personId, email) => unsubscribeTokens.url(publicOrigin, personId, email),
           connected: (personId) => (oauth?.store.grantsOf(personId).length ?? 0) > 0,
+          // DIR3: bound late, as `pluginOffered` is made with the plugin's switches below.
+          pluginOffered: (personId) => pluginOffered(personId),
           onFailed: (which, storeId) => opts.onEvent?.(`mail.${which}.failed`, storeId === null ? "none" : storeTag(storeId)),
         })
       : null;
@@ -527,6 +529,8 @@ export function createApp(opts: AppOptions): App {
 
   // PLG1-Q1: who is offered the plugin download (everyone the switch allows, unless `hooksPluginOnly` names them).
   const pluginFor = pluginAllowlist(opts.hooksPluginOnly, (personId) => accounts.person(personId)?.email ?? null);
+  // DIR3: whether the account page offers this person the plugin's download: the same locks as `hooksPluginZip`.
+  const pluginOffered = (personId: string): boolean => opts.hooksDoor === true && opts.hooksPluginDownload === true && cloudPluginPresent() && pluginFor(personId);
   const pages = accountPages({
     accounts,
     mailer: opts.mailer,
@@ -540,11 +544,13 @@ export function createApp(opts: AppOptions): App {
     },
     // ACC2: the app a pending sign-in is for, for "Use a different email"'s sign-in line.
     pendingLabel: (uid: string): Promise<string | null> => oauth?.pendingLabel(uid) ?? Promise.resolve(null),
+    pendingClaudeAi: (uid: string): Promise<boolean> => oauth?.pendingClaudeAi(uid) ?? Promise.resolve(false),
     ...(backups === null ? {} : { onSignup: (_personId: string, storeId: string) => backups.ensureStore(storeId) }),
     // AL1: a new account may cross a spots threshold. Not awaited: an alert never delays a sign-up.
     ...(alerts === null ? {} : { onCreated: () => void alerts.check() }),
-    // EM1: the welcome, once, after the sign-up's first sign-in. Not awaited: it never delays the page.
-    ...(onboard === null ? {} : { onWelcome: (personId: string) => void onboard.welcome(personId) }),
+    // EM1: the welcome, once, after the sign-up's first sign-in. The send is not awaited; DIR3's one local read
+    // first (`pages.ts#signIn`: is the pending sign-in a claude.ai connect?) is, so the page waits on that read only.
+    ...(onboard === null ? {} : { onWelcome: (personId: string, how: { readonly claudeAiConnect: boolean }) => void onboard.welcome(personId, how) }),
     exportStore,
     exportReadable,
     ...(opts.moveIn === true
@@ -602,6 +608,7 @@ export function createApp(opts: AppOptions): App {
     publicOrigin,
     accounts,
     pages,
+    pluginOffered,
     storePath: join(opts.dataRoot, "control", "oauth.sqlite"),
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
     ...(opts.cookieKeys === undefined ? {} : { cookieKeys: opts.cookieKeys }),
