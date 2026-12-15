@@ -3829,7 +3829,7 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   the account, over a text under 200 ("Conversation on 25 May 2023 about …"). The title also became the chapter
   summary memory's title (`summaryTitle`). Opus stores (OM-17, OM-19) and a copy of the author's store: none; live
   chapter titles have a median of 74.
-- `episodes.ts#chapterTitleLine`, called by `SelfModel#appendChapter` before the gate, on an episode's first chapter
+- `episodes.ts#chapterTitleLine`, called by `Self#appendChapter` before the gate, on an episode's first chapter
   only (the one whose title is stored; a later chapter's title was never kept, and is left as it came). A title past
   `CHAPTER_TITLE_LINE_CHARS` (160), or past `CHAPTER_TITLE_CUT_CHARS` (100) over a shorter text, keeps its first
   sentence or clause up to 100 (else a comma, else a word with "…"), and the whole title becomes the text's first
