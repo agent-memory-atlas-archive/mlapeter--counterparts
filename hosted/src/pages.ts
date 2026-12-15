@@ -92,12 +92,13 @@ export interface PagesOptions {
    * visitor's memories at the press. Absent: no demo.
    *   `pending`: the visitor this browser's demo cookie names, if they pressed Keep in the last half hour; else null.
    *   `bind`: a link was sent for that visitor's keep.
-   *   `finish`: signed in by a link; what became of the demo it was tied to, or null when it was tied to none.
+   *   `finish`: signed in by a link (this request is the press); what became of the demo it was tied to, or null
+   *   when it was tied to none. The memories move only when this browser's demo cookie names that visitor.
    */
   readonly keep?: {
     pending(req: IncomingMessage): string | null;
     bind(demoPersonId: string, linkId: string, until: number): void;
-    finish(linkId: string, personId: string, created: boolean): Promise<KeepOutcome | null>;
+    finish(req: IncomingMessage, linkId: string, personId: string, created: boolean): Promise<KeepOutcome | null>;
   };
   /**
    * EM1: a sign-up made a person: its welcome email, once (`onboarding.ts`). The send is not awaited; a throw is
@@ -1061,15 +1062,17 @@ ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtm
     let kept: KeepOutcome | null = null;
     if (opts.keep !== undefined && used.linkId !== undefined) {
       try {
-        kept = await opts.keep.finish(used.linkId, used.personId, used.created);
+        kept = await opts.keep.finish(req, used.linkId, used.personId, used.created);
       } catch {
-        kept = "failed";
+        // Never a demo line for a sign-in whose link may have nothing to do with the demo.
+        kept = null;
       }
     }
     // A session this browser already carried ends here: one browser, one session row.
     opts.accounts.endSession(parseCookies(req).get(names.session) ?? null);
     const session = opts.accounts.startSession(used.personId);
-    redirect(res, kept === null ? await landing(used.personId, next) : `/account?from=demo-${kept}`, { "Set-Cookie": cookie(names.session, session, { secure: names.secure, maxAgeS: SESSION_MAX_AGE_S }) });
+    // The line rides the account page; a sign-in headed elsewhere (an OAuth Allow page) keeps going there.
+    redirect(res, kept !== null && next === "/account" ? `/account?from=demo-${kept}` : await landing(used.personId, next), { "Set-Cookie": cookie(names.session, session, { secure: names.secure, maxAgeS: SESSION_MAX_AGE_S }) });
   };
 
   /**
@@ -1404,7 +1407,7 @@ ${switching}${form}`,
 `;
       const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${BETA_NOTE_HTML}`;
       // DEMO D2: what became of the demo a "Keep this one" sign-in was tied to (`signIn`).
-      const demoFrom = /^demo-(moved|left|gone|failed)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
+      const demoFrom = /^demo-(moved|left|elsewhere|gone|failed)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
       const elsewhereLine = elsewhere
         ? `<p><strong>Signed in here. To finish connecting, go back to the browser where you started.</strong></p>\n`
         : demoFrom === undefined

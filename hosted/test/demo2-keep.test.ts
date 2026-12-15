@@ -246,6 +246,16 @@ describe("Keep this one (DEMO D2)", () => {
       }),
     );
     assert.ok(found.includes(bandoneon), "recall finds it");
+    // Marked as from the demo, and never as the owner's own words.
+    const marks = await r.app.tenants.withTenant(storeId, {}, (t, server) =>
+      t.serial(async () => {
+        const row = server.counterpart.store.row(bandoneon)!;
+        return { saidBy: row.said_by, claimed: row.claimed, meta: JSON.parse(row.meta) as Record<string, unknown> };
+      }),
+    );
+    assert.equal(marks.saidBy, "inferred");
+    assert.equal(marks.claimed, null);
+    assert.equal(marks.meta["movedFrom"], "demo");
     // The account page says what happened.
     const page = await (await b.go("/account?from=demo-moved")).text();
     assert.ok(page.includes(DEMO_KEEP_WORDS.moved.replace(/'/g, "&#39;")), "the line on the account page");
@@ -377,6 +387,67 @@ describe("Keep this one (DEMO D2)", () => {
     assert.equal(secondPress.status, 303);
     assert.equal(secondPress.headers.get("location"), "/account", "a plain sign-in");
     assert.equal(r.app.accounts.sessionPerson(b.cookie("cp_session")), personId);
+  });
+
+  test("a new address by the typed code: moved", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    r.model.push(...keepThen("They restore old radios.", "Old radios!"));
+    assert.equal((await b.say("I restore old radios.")).status, 200);
+    const id = ((await b.demo("/demo/state")).body["kept"] as { id: string }[])[0]!.id;
+    const { code, sentPage } = await keepAndAsk(r, b, "radios@example.com");
+    const done = await b.form("/login/code", { ...formFields(sentPage, "/login/code")!, code });
+    assert.equal(done.headers.get("location"), "/account?from=demo-moved");
+    const personId = r.app.accounts.sessionPerson(b.cookie("cp_session"))!;
+    assert.ok((await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, id)) !== null);
+    assert.equal(r.app.accounts.peopleOfKind("demo").length, 0);
+  });
+
+  test("a press from another browser: signed up, nothing moves, the demo is untouched, the line says why", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    r.model.push(...keepThen("They keep a sourdough starter named Gus.", "Gus!"));
+    assert.equal((await b.say("My sourdough starter is called Gus.")).status, 200);
+    const id = ((await b.demo("/demo/state")).body["kept"] as { id: string }[])[0]!.id;
+    const demoId = r.app.accounts.peopleOfKind("demo")[0]!.personId;
+    const { link } = await keepAndAsk(r, b, "phone@example.com");
+    const phone = new Browser(r.origin);
+    const pressed = await pressLink(phone, link);
+    assert.equal(pressed.headers.get("location"), "/account?from=demo-elsewhere");
+    const personId = r.app.accounts.sessionPerson(phone.cookie("cp_session"))!;
+    assert.equal(r.app.accounts.attributionOf(personId).source, "demo");
+    assert.equal(await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, id), null, "nothing moved");
+    const page = await (await phone.go("/account?from=demo-elsewhere")).text();
+    assert.ok(page.includes(DEMO_KEEP_WORDS.elsewhere.replace(/'/g, "&#39;")));
+    // The demo as it was, and free to talk again.
+    assert.equal(r.app.accounts.kindOf(demoId), "demo");
+    assert.equal(demoTables(r.root)["lines"], 2);
+    assert.equal(demoTables(r.root)["kept"], 1);
+    r.model.push(() => ({ text: "Still here." }));
+    assert.equal((await b.say("Hello?")).status, 200);
+  });
+
+  test("the demo's erase failing after every row landed: moved, and the sweep finishes the erase", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    r.model.push(...keepThen("They run along the canal on Sundays.", "The canal!"));
+    assert.equal((await b.say("I run along the canal on Sundays.")).status, 200);
+    const id = ((await b.demo("/demo/state")).body["kept"] as { id: string }[])[0]!.id;
+    const demo = r.app.demo! as unknown as { eraseHeld: (p: string) => Promise<void> };
+    const real = demo.eraseHeld.bind(demo);
+    demo.eraseHeld = async () => {
+      throw new Error("disk said no");
+    };
+    const { link } = await keepAndAsk(r, b, "canal@example.com");
+    const pressed = await pressLink(b, link);
+    assert.equal(pressed.headers.get("location"), "/account?from=demo-moved");
+    const personId = r.app.accounts.sessionPerson(b.cookie("cp_session"))!;
+    assert.ok((await memoryIn(r.app, r.app.accounts.person(personId)!.storeId!, id)) !== null);
+    assert.equal(r.app.accounts.peopleOfKind("demo").length, 1, "not erased yet");
+    demo.eraseHeld = real;
+    assert.equal(await r.app.demo!.sweep(), 1, "the next sweep takes it");
+    assert.equal(r.app.accounts.peopleOfKind("demo").length, 0);
+    assert.deepEqual(demoTables(r.root), { visitors: 0, lines: 0, kept: 0, keeping: 0, keep_links: 0 });
   });
 
   test("Keep needs a visitor and the site's origin", async () => {

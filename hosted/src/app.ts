@@ -569,7 +569,7 @@ export function createApp(opts: AppOptions): App {
           keep: {
             pending: (req: IncomingMessage) => demoRef?.keepPending(req) ?? null,
             bind: (demoPersonId: string, linkId: string, until: number) => demoRef?.bindKeep(demoPersonId, linkId, until),
-            finish: (linkId: string, personId: string, created: boolean) => (demoRef === null ? Promise.resolve(null) : demoRef.finishKeep(linkId, personId, created)),
+            finish: (req: IncomingMessage, linkId: string, personId: string, created: boolean) => (demoRef === null ? Promise.resolve(null) : demoRef.finishKeep(req, linkId, personId, created)),
           },
         }),
     exportStore,

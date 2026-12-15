@@ -61,6 +61,9 @@
  *     backed up as every account's are. Then the visitor is erased as "Erase this now" erases them: chat text first,
  *     the demo store, the person and its kind, the visitors row. `signup_source` is `demo` (the page sets it).
  *   - an address that HAS an account: signed in, and nothing of the demo moves or goes; the account page says so.
+ *   - a press from a browser that doesn't carry the visitor's demo cookie: signed up or in all the same, nothing of
+ *     the demo moves or goes (the #1005 review: no visitor-steered rows into a stranger's store).
+ * Moved rows are marked `meta.movedFrom = "demo"`, `said_by = inferred`, no claimed salience: never the owner's own words.
  *   - a demo erased meanwhile (or erasing): a plain new account; the page says so.
  *
  * THE CRISIS CHECK (plan §5, ported from the living journal's `safety.ts`): one small call
@@ -191,12 +194,13 @@ export const DEMO_WORDS = {
 export const DEMO_KEEP_ASK_MS = 30 * 60 * 1000;
 
 /** What became of the demo a "Keep this one" sign-in was tied to (`Demo#finishKeep`). */
-export type KeepOutcome = "moved" | "left" | "gone" | "failed";
+export type KeepOutcome = "moved" | "left" | "elsewhere" | "gone" | "failed";
 
 /** The account page's line for each (`pages.ts`, `/account?from=demo-<outcome>`). */
 export const DEMO_KEEP_WORDS: Readonly<Record<KeepOutcome, string>> = {
   moved: "Your counterpart's memories from the demo are here now. The demo conversation itself was deleted; only the memories came.",
   left: "This email already has an account, so you're signed in to it. The demo's memories stayed behind in the demo, which is erased 14 days after your last message there.",
+  elsewhere: "Your demo's memories stay in the demo. To bring them, open the email's link or type its code in the browser you chatted in.",
   gone: "The demo was erased before you finished, so your account starts fresh.",
   failed: "Your account is ready, but the demo's memories didn't come across. The demo is still there for 14 days after your last message.",
 };
@@ -1083,6 +1087,14 @@ export class Demo {
 
   // ── keep this one (DEMO D2) ──────────────────────────────────────────────
 
+  private report(err: unknown): void {
+    try {
+      this.deps.onError?.(err);
+    } catch {
+      /* a log, not a gate */
+    }
+  }
+
   /** Is a "Keep this one" of this visitor's pending (asked, or a link sent for it still alive)? */
   private keepingNow(personId: string): boolean {
     return this.db.get<{ n: number }>("SELECT 1 AS n FROM keeping WHERE person_id = ? AND until > ?", personId, this.now()) !== undefined;
@@ -1128,10 +1140,14 @@ export class Demo {
    * SIGNED IN BY A LINK (`pages.ts#signIn`): if it was tied to a demo's keep, what became of that demo; else null.
    * The keep is used up whatever happens (every link tied to it), so a second link's press is a plain sign-in.
    */
-  async finishKeep(linkId: string, personId: string, created: boolean): Promise<KeepOutcome | null> {
+  async finishKeep(req: IncomingMessage, linkId: string, personId: string, created: boolean): Promise<KeepOutcome | null> {
     const tie = this.db.get<{ person_id: string }>("SELECT person_id FROM keep_links WHERE link_id = ?", linkId);
     if (tie === undefined) return null;
     const demoId = tie.person_id;
+    // THE PRESS MUST COME FROM THE BROWSER THAT CHATTED (#1005 security review): its demo cookie names this visitor.
+    // Otherwise a visitor could type a stranger's address and, on that stranger's press, put rows the visitor steered
+    // ("the owner said ...") into the stranger's store: a lasting prompt injection. Read before the keep rows go.
+    const here = this.keepPending(req) === demoId;
     this.db.transaction(() => {
       this.db.run("DELETE FROM keep_links WHERE person_id = ?", demoId);
       this.db.run("DELETE FROM keeping WHERE person_id = ?", demoId);
@@ -1141,6 +1157,11 @@ export class Demo {
       this.count("keep-left");
       return "left";
     }
+    if (!here) {
+      // Signed up all the same; the demo is left as it was (and free to talk again).
+      this.count("keep-elsewhere");
+      return "elsewhere";
+    }
     // No turn starts while a keep is pending, so a busy visitor here is one being erased (by "Erase this now" or the
     // sweep). A moment's wait, then it is gone.
     for (let i = 0; i < 20 && this.busy.has(demoId); i++) await new Promise((r) => setTimeout(r, 100));
@@ -1149,28 +1170,38 @@ export class Demo {
     if (v === undefined || !this.live(v)) return "gone";
     const to = this.deps.accounts.person(personId)?.storeId ?? null;
     if (to === null || this.deps.accounts.kindOf(personId) !== null) return "failed";
+    // Held busy from the copy through the erase: no erase or turn of theirs runs in between.
     this.busy.add(demoId);
     try {
-      const rows = await this.keptRows(v);
-      if (rows.length > 0) {
-        await this.deps.tenants.withTenant(to, {}, (t, server) =>
-          t.serial(async () => {
-            const store = server.counterpart.store;
-            store.putMany(rows, { isolate: true });
-            // Every one landed (a row already there from a try cut short counts), or the demo is left as it was.
-            const missing = rows.filter((r) => store.row(r.id!) === undefined).length;
-            if (missing > 0) throw new Error(`demo keep: ${String(missing)} of ${String(rows.length)} memories did not land`);
-          }),
-        );
-      }
-      await this.eraseHeld(demoId);
-    } catch (err) {
       try {
-        this.deps.onError?.(err);
-      } catch {
-        /* a log, not a gate */
+        const rows = await this.keptRows(v);
+        if (rows.length > 0) {
+          await this.deps.tenants.withTenant(to, {}, (t, server) =>
+            t.serial(async () => {
+              const store = server.counterpart.store;
+              store.putMany(rows, { isolate: true });
+              // Every one landed (a row already there from a try cut short counts), or the demo is left as it was.
+              const missing = rows.filter((r) => store.row(r.id!) === undefined).length;
+              if (missing > 0) throw new Error(`demo keep: ${String(missing)} of ${String(rows.length)} memories did not land`);
+            }),
+          );
+        }
+      } catch (err) {
+        this.report(err);
+        return "failed";
       }
-      return "failed";
+      // Every row landed: the move is done. An erase that fails after is left to the sweep (its last message dated
+      // long ago, so the next tick takes it); the chat text goes first either way.
+      try {
+        await this.eraseHeld(demoId);
+      } catch (err) {
+        this.report(err);
+        try {
+          this.db.run("UPDATE visitors SET last_at = 0 WHERE person_id = ?", demoId);
+        } catch {
+          /* the 14 days still come */
+        }
+      }
     } finally {
       this.busy.delete(demoId);
     }
@@ -1210,12 +1241,15 @@ export class Demo {
             ...(row.happened_on === null ? {} : { happenedOn: row.happened_on }),
             ...(row.event_date === null ? {} : { eventDate: row.event_date }),
             ...(row.model === null ? {} : { model: row.model }),
-            salience: { novelty: row.novelty, relevance: row.relevance, emotional: row.emotional, predictive: row.predictive, claimed: row.claimed },
+            // The writer's claim of salience is not carried: the demo's writer was steered by an anonymous visitor.
+            salience: { novelty: row.novelty, relevance: row.relevance, emotional: row.emotional, predictive: row.predictive, claimed: null },
+            meta: { movedFrom: "demo" },
             ...(row.source === null ? {} : { source: row.source as PutInput["source"] }),
             ...(row.about === null ? {} : { about: row.about as PutInput["about"] }),
             ...(row.about_by === null ? {} : { aboutBy: row.about_by as PutInput["aboutBy"] }),
             ...(row.occurred_on == null ? {} : { occurredOn: row.occurred_on }),
-            ...(row.said_by == null ? {} : { saidBy: row.said_by as PutInput["saidBy"] }),
+            // Never read as the owner's own words or the self's: a demo model wrote it from an unverified chat.
+            saidBy: "inferred",
             ...(row.status == null ? {} : { status: row.status as PutInput["status"] }),
           });
         }

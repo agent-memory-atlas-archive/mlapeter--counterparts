@@ -1200,8 +1200,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   erase is) sends the browser to the app's own `/login?r=demo&keep=1`: no new way in. A link that page sends from the
   keeping browser is tied to the visitor by the link's id (`LinkRequest.linkId`, `LinkUse.linkId`), so the link and
   the code both finish it, and the sign-up carries `signup_source = demo`. No turn runs while a link for it lives. At
-  the press, after the sign-up's backup hook, a NEW account gets the panel's memories that are still live, written as
-  rows into its own store (backed up as any account's); then the visitor is erased as "Erase this now" erases them
+  the press, after the sign-up's backup hook, and only from the browser whose demo cookie is that visitor's (any other
+  browser signs up or in and moves nothing), a NEW account gets the panel's memories that are still live, written as
+  rows into its own store (backed up as any account's; marked `said_by = inferred`, `meta.movedFrom = "demo"`); then the visitor is erased as "Erase this now" erases them
   (chat text, demo store, person and kind rows). An address that already has an account is signed in to it and
   nothing of the demo moves or goes (Mike 12-15). Test: `demo2-keep.test.ts`.
 

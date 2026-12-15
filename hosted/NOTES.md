@@ -1557,9 +1557,15 @@ before EM1 deploys.
   into the account's store: its words, title, dates, salience and the writer's marks; not its session, meta or
   feelings. Copying the store file would carry what else a demo store holds (its sessions, recall's traces). The
   moved rows are embedded by the account's worker as any new row is.
-- **Any browser may press.** A link tied to a keep moves the memories wherever it is pressed (email ownership is the
-  proof, as for any sign-up). So a visitor who types someone else's address hands that person their demo's memories
-  if that person presses a link they didn't ask for. Judged acceptable for v0; requiring the demo cookie at the press
-  would lose the memories of everyone who opens the email on their phone.
+- **Only the chatting browser moves them (#1005 security review).** A visitor can steer the demo's model into
+  writing "the owner said ..." rows; moved into a stranger's store, those would be a lasting prompt injection. So the
+  move happens only when the press (link or code) carries the demo cookie of the visitor the link is tied to. A
+  press from any other browser still signs up or in, leaves the demo as it was, and the account page says to finish
+  in the browser they chatted in. The cost: someone who opens the email on their phone gets a fresh account, and
+  since the address then has one, a later Keep signs in and leaves the memories behind.
+- **Moved rows never read as the owner's words.** `said_by = inferred`, no claimed salience, `meta.movedFrom = "demo"`.
+  `source` is kept as the demo's writer set it.
+- **An erase that fails after the copy** still reads "moved": the visitor's last message is dated to 0, so the next
+  sweep finishes the erase.
 - **A crash between the copy and the erase** leaves the memories in both: the account has them, and the demo is
   swept at 14 days as any.
