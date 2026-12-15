@@ -3822,3 +3822,24 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   follow-up. Recall by words still ranks the journal by the hidden words (it shows the
   row without them). Earlier versions keep the old title and words until they age out, as DEL1's
   cuts do. The console's `remove --confirm` (no hold) cuts no titles yet.
+
+## 2026-12-15 — a chapter title is a line (OM27-A, the weak-writer review's P3(a))
+
+- On the gpt-4.1-mini LoCoMo stores (OM-24) 155 of 228 chapters were "hollow": a title over 120 characters carrying
+  the account, over a text under 200 ("Conversation on 25 May 2023 about …"). The title also became the chapter
+  summary memory's title (`summaryTitle`). Opus stores (OM-17, OM-19) and a copy of the author's store: none; live
+  chapter titles have a median of 74.
+- `episodes.ts#chapterTitleLine`, called by `SelfModel#appendChapter` before the gate, on an episode's first chapter
+  only (the one whose title is stored; a later chapter's title was never kept, and is left as it came). A title past
+  `CHAPTER_TITLE_LINE_CHARS` (160), or past `CHAPTER_TITLE_CUT_CHARS` (100) over a shorter text, keeps its first
+  sentence or clause up to 100 (else a comma, else a word with "…"), and the whole title becomes the text's first
+  paragraph, so the gate reads it and nothing is lost. Pure and idempotent.
+- Fires (title rule over stored chapters): W LoCoMo 166 of 228 (141 past 160, 25 more past 100 over a shorter text);
+  W BEAM 13 of 90; C LoCoMo 0 of 269; C BEAM 0 of 90; the author's store copy 0 of 547. Hollow after: 0 on all.
+  Cut titles on W LoCoMo: median 78, 22 of 140 end in "…".
+- Measured without a re-ingest: `~/counterparts-bench/work/om27/om27a-titles/apply-titles.ts` applies the rule to
+  copies of the W LoCoMo stores through the store API at the bridge's clock (166 episodes and their 166 summaries
+  retitled). No-model recall (the bridge's search) against an untouched copy: 1,941 of 1,986 pages change, 1,140 id
+  sets; journal rows among the ids 5,068 → 4,557. The answer-only run on those copies is the benchmarks seat's.
+- Not done: the memory deposit door (the review's rule names it too). Memory titles past 150 are 4.1-4.6% on W BEAM
+  and 0.0% live; it waits for a reason.

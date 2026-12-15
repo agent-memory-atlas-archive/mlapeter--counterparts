@@ -2418,3 +2418,33 @@ The prompt hook and footnote ranking are untouched (no time window is read there
   3-5 words in both per-turn ask clauses is the fix (a per-turn cost: Mike's call).
 - `probe-oq4`: a `line y/n/?` column on each lane row, and a `line alone enough, <lane>:` line with yes and no
   by score 0–3, for lanes with any answer.
+
+## 2026-12-15 — OM27-A: forward dates, the window after, month anchors (weak-writer review P4 (i)-(iii))
+
+From the OM-27 weak-writer review (`~/counterparts-notes/2026-12-15-om27-weak-writer-review.md`, P4). Bugs for every
+writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
+- **(i) Forward dates** (`time-ask.ts#forwardDay`, `#forwardMonthYear`). In December "the conference starting January
+  20" read as 11 months back, and asked on 08-02 "starting September 15" as last year's (BEAM Bl092). With a word of
+  `FORWARD_ASK` ("starting", "upcoming", "next", "planned", "will", …) and no past verb (`pastAsk`), a yearless day
+  with no bound word, or a month ("in January", "early January"; not "since"), takes the coming year when that is
+  nearer today. `yearFor` itself is unchanged, so a question with no forward word keeps it ("on 5 December" asked in
+  November is still last year's; "the trip on January 8" asked in December is still this January). Bounded dates keep
+  their own rules (`dated`). *Left:* the ungated variant (any non-past question) changed nothing more on the replay.
+- **(ii) The window after** (`mcp/facts.ts`, `FactsResult.fromBefore.after`). A stated day, range, week or month that
+  holds no match and has none before it now shows its best `FACTS_FROM_BEFORE_SIZE` from after it, labelled "nothing
+  from the time asked; from after it instead". Bl092 had shown "Nothing matched" over 78 matches all after the window:
+  P-E's "nothing is dated that early" was blocked by one unrelated row dated before the window, and TW1 looks only
+  before. Not for an open start or end, "since", an anchor, a soft word, a clock, a window still to come (#904's rule:
+  what is learned by now is all before it) or a question that is only time. The recall event says `time: "after"`.
+  Note: with (i), Bl092 itself now reads the coming 09-15, a window still to come, and stays empty (its gold is "no
+  information"); on the C store it loses P-E's 3 rows for the same reason.
+- **(iii) Month anchors** (`mcp/facts.ts`, the event anchor). The anchor took the row's `occurred_on` first day, so an
+  event dated 2024-05 was 04-29..05-03 while window membership reads the whole month. A month or a range is now all of
+  it ± `FACTS_ANCHOR_DAYS`, and the time line names it ("→ 2024-05"); a day is unchanged, a year-only date is still
+  read as its first day (a whole year is no anchor).
+- **Replay.** Parser-only, master against this branch, each question at its own asked day: 596 logged live recall
+  questions (the owner's transcripts, Denver) 0 changed; LoCoMo 1,986 0; BEAM 400 1 (Bl092). No-model recall (the
+  bridge's search, pages to 20 ids) on the OM-24/OM-25 stores: W (gpt-4.1-mini) LoCoMo 4 pages change, all (iii);
+  BEAM 1 (Bl092, (i)); C (Opus) LoCoMo 7, all (iii); BEAM 1 (Bl092). (ii) fires on none of the 4,772.
+- **Doors.** Tests through MCP `recall` in `test/recall-om27a.test.ts`; four fail on master for what they check, the
+  guards pass on both.
