@@ -1068,9 +1068,18 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       if (best === null || score > best.score || (score === best.score && id < best.id)) best = { id, score };
     }
     const row = best === null ? undefined : rows.get(best.id);
-    const date = row === undefined ? null : (parseCalendarDate(row.occurred_on ?? "")?.first ?? learnedOf(row, zone));
+    // An event dated to a month or a range of days is all of it, as the
+    // window reads a row's date (`inWindow`), not its first day (OM27-A,
+    // P4(iii)): "around the move", the move dated 2024-05, is May give or
+    // take the stretch, not 04-29..05-03. A day stays a day; a year-only date
+    // is still read as its first day (a whole year is no anchor).
+    const stated = row === undefined ? null : parseCalendarDate(row.occurred_on ?? "");
+    const whole = stated !== null && (stated.precision === "month" || stated.precision === "range");
+    const date = row === undefined ? null : whole && stated !== null ? stated.text : (stated?.first ?? learnedOf(row, zone));
     if (date !== null && best !== null) {
-      window = { from: addDays(date, -FACTS_ANCHOR_DAYS), to: addDays(date, FACTS_ANCHOR_DAYS) };
+      const from = whole && stated !== null ? stated.first : date;
+      const to = whole && stated !== null ? stated.last : date;
+      window = { from: addDays(from, -FACTS_ANCHOR_DAYS), to: addDays(to, FACTS_ANCHOR_DAYS) };
       anchor = { kind: "event", phrase, date, id: best.id };
     } else {
       // Nothing names it: the phrase stays part of the question, and nothing is filtered by time.

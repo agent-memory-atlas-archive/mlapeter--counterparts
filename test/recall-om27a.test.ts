@@ -111,3 +111,26 @@ describe("P4(i). a yearless day or month asked forward is the coming one when ne
     expect(got.ids[0]).toBe(coming);
   });
 });
+
+describe("P4(iii). an event anchor dated to a month is the whole month", () => {
+  test("through the tool: \"around the zqmove\" (dated 2026-05) keeps a match from 05-20 and leaves out one from August", async () => {
+    const c = brain();
+    seed(c);
+    const move = c.store.put({ type: "memory", kind: "fact", body: "The zqmove to Boulder.", occurredOn: "2026-05" });
+    const inside = c.store.put({ type: "memory", kind: "fact", body: "Got a green zqcouch for the new place.", occurredOn: "2026-05-20" });
+    const later = c.store.put({ type: "memory", kind: "fact", body: "Got a zqcouch cover in the sale.", occurredOn: "2026-08-10" });
+    const got = await facts(server(c), "Which zqcouch did I get around the zqmove?");
+    expect(timeLine(got.answer)).toContain(`→ 2026-05 (${move}), window 04-29..06-02`);
+    expect(got.ids).toContain(inside);
+    expect(got.ids).not.toContain(later);
+  });
+
+  test("guard: an anchor dated to a day keeps its day, give or take the stretch", async () => {
+    const c = brain();
+    seed(c);
+    const move = c.store.put({ type: "memory", kind: "fact", body: "The zqmove to Boulder.", occurredOn: "2026-05-10" });
+    c.store.put({ type: "memory", kind: "fact", body: "Got a green zqcouch for the new place.", occurredOn: "2026-05-20" });
+    const got = await facts(server(c), "Which zqcouch did I get around the zqmove?");
+    expect(timeLine(got.answer)).toContain(`→ 05-10 (${move}), window 05-08..05-12`);
+  });
+});
