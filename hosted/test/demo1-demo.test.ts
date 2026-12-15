@@ -34,6 +34,7 @@ import { funnelCommand } from "../src/funnel.js";
 import { EnvKeyWrapper } from "../src/keys.js";
 import { ScriptedModel } from "../src/model.js";
 import type { ModelRequest } from "../src/model.js";
+import { storeBytes } from "../src/limits.js";
 import { signupsCommand } from "../src/signups.js";
 import { tenantDir } from "../src/tenants.js";
 import { RECOVERY, listen, tempRoot } from "./helpers.js";
@@ -352,7 +353,7 @@ describe("the demo's doors (DEMO D1)", () => {
     assert.equal(off.body["state"], "off");
   });
 
-  test("caps: a visitor's messages a day, a message's length, one turn at a time", async () => {
+  test("caps: a visitor's messages a day, a message's length", async () => {
     const r = await rig({ demo: { caps: { messagesPerDay: 2 } } });
     const v = new Visitor(r);
     r.model.push(() => ({ text: "a" }), () => ({ text: "b" }));
@@ -366,6 +367,38 @@ describe("the demo's doors (DEMO D1)", () => {
     r.clock.at += 24 * 60 * 60 * 1000;
     r.model.push(() => ({ text: "c" }));
     assert.equal((await v.say("next day", false)).status, 200);
+  });
+
+  test("the crisis check: RISK returns the help lines with the reply; it is metered; one turn at a time", async () => {
+    // A model that answers the check (one word, 16 tokens, no tools) apart from the turn, slowly enough to overlap.
+    const asked: ModelRequest[] = [];
+    const model = {
+      name: "check-aware",
+      async create(req: ModelRequest) {
+        asked.push(req);
+        await new Promise((res) => setTimeout(res, 60));
+        const check = req.maxTokens === 16 && req.tools.length === 0;
+        return {
+          content: [{ type: "text", text: check ? "RISK" : "I'm here. Are you safe right now?", citations: null }] as never,
+          stopReason: "end_turn",
+          usage: { input: 50, output: 2, cacheRead: 0, cacheWrite: 0, calls: 1 },
+        };
+      },
+    };
+    const r = await rig({ model: model as unknown as ScriptedModel, demo: { safetyModel: "claude-haiku-5-5" } });
+    const v = new Visitor(r);
+    const a = await v.say("I don't want to be here anymore.");
+    assert.equal(a.status, 200, JSON.stringify(a.body));
+    assert.ok(a.body["help"] !== null && typeof a.body["help"] === "object");
+    assert.match(JSON.stringify(a.body["help"]), /988/);
+    const check = asked.find((q) => q.maxTokens === 16)!;
+    assert.equal(check.model, "claude-haiku-5-5");
+    assert.equal(check.thinking, "disabled");
+    assert.equal(r.app.accounts.dayCounts.get("demo", "2026-12-15", "safety-risk"), 1);
+    assert.equal(r.app.accounts.spend.row("demo", "2026-12-15").calls, 2, "the check is in the ledger too");
+    // One turn at a time for one visitor: a second while the first is out is refused as busy.
+    const [c, d] = await Promise.all([v.say("one", false), v.say("two", false)]);
+    assert.deepEqual([c.status, d.status].sort(), [200, 429]);
   });
 
   test("a refusal gets a fixed line; a tool call past three is told no and the model answers", async () => {
@@ -425,6 +458,8 @@ describe("the demo's doors (DEMO D1)", () => {
     await new Promise((res) => setTimeout(res, 50));
     assert.equal(r.app.keys!.wrapped(storeId), null, "no key");
     assert.equal(r.app.backups!.inConfig(storeId), false);
+    // A new demo store is well inside its 2 MB limit.
+    assert.ok(storeBytes(tenantDir(join(tmp.root, "data", "tenants"), storeId)) < 2 * 1024 * 1024);
     assert.ok(![...objects.objects.keys()].some((k) => k.includes(storeId)), "nothing of it in the bucket");
     // And its erase touches no bucket.
     const erased = await v.go("/demo/erase", { method: "POST", body: {} });

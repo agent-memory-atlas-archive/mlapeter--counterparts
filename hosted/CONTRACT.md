@@ -1162,6 +1162,35 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
       mark (`SERVING_MARK`), the same code.
     - Folders (`folder_projects`, each memory's place) are kept as they came; hosted's wakes don't use them yet.
 
+### The /try/ demo (DEMO D1, 2026-12-15: `src/demo.ts`, `src/turn.ts`, `src/model.ts`, `src/spend.ts`)
+
+- **A demo visitor is no account.** Made by `signUpWithIdentity` with identity `demo` (SHA-256 of a random cookie) and
+  `people.kind = 'demo'` in the same INSERT. Anything with a `kind` is left out of the spots, the counts, the
+  onboarding mail and the alerts a sign-up checks (`kind IS NULL`). `funnel`, `mail` and `signups` read only
+  `kind IS NULL` or `'reviewer'`. Test: `demo1-demo.test.ts`, which checks the funnel and sign-ups read the same
+  before and after a visitor.
+- **A demo store is never backed up.** It is not in `liveStoreIds` (`UNBACKED_KINDS`), and the tenants' `onCreated`
+  gives it no key. Its erase lists nothing in the bucket and leaves no tombstone object there. `forgetDemo` drops
+  its tombstone rows at once: the bucket never held it, so there is nothing to guard. A new demo store plants no
+  starter notes (`startDemoStore`) and assembles every wake at session start (`TenantsOptions.wakeBudgetFor`).
+- **Demo chat text is apart from every account (D6).** It lives in `demo/demo.sqlite` on the volume: visitors, lines,
+  and what the panel shows as kept. It is never in a store, the control database or a backup. A visitor is erased 14
+  days after their last message (the app's timer, `Demo#sweep`) or at once (`POST /demo/erase`), through the
+  account's delete path (`deleteAccount`), and their rows go with them.
+- **Spend fails closed.** Each model call reserves its worst case against the day's cap (`spend.ts`, pot `demo`,
+  the UTC day, in the control database) before it is sent, and settles to the real usage after. The turn's model
+  is chosen once at its start: Sonnet 5.5 below `DEMO_SWITCH_SHARE` (80%) of the cap, Haiku 5.5 from there. At
+  the cap the demo answers "resting" and sends one email a day. The switch (`settings` row `demo`, `main.ts demo`)
+  is read on every request, and an unreadable row reads as off.
+- **The loop knows no demo.** `runTurn` takes the tools, rounds, token cap, system text and a `call` that holds the
+  store for one call. Caps, cookie, kind and chat text all live in `demo.ts`, so a later product (a resident) can
+  use the loop as it is. The key is passed to `AnthropicModel` explicitly (`DEMO_ANTHROPIC_API_KEY`), never through
+  the zero-argument client.
+- **The bot guard.** No visitor is made without a solved puzzle from `/demo/challenge`: HMAC-signed, used once, at
+  least `DEMO_MIN_SOLVE_MS` old, 16 zero bits. Every POST must carry one of the demo's origins. There is also a
+  honeypot field, per-address caps (the address is hashed under a per-process salt and kept in memory) and a daily
+  cap on new visitors.
+
 ## What it drops, for now
 
 - Per-store replication lag in `/readyz` (it sees control's uploads only), alerts beyond Railway's own, and the Fly

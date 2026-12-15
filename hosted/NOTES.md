@@ -1496,3 +1496,24 @@ before EM1 deploys.
   to the list getting the cut. `test/dir3b-local-unchanged.test.ts` covers Claude Code and Desktop. When a field was
   sent once, the hosted test helper `tool` reads it from the text. The local tests still read `structuredContent`
   directly, so a cut on a local door would fail them.
+
+## DEMO D1 (2026-12-15): the /try/ demo's hosted core
+
+- **A fresh store's wake carries no memories.** The first build fed the engine's `wake` into a new conversation and
+  the opener knew nothing: on hosted a wake is the bundle the last boundary published ("No briefing has been composed
+  yet"), and the demo runs no `session_end`. With an assembled wake (`wakeBudgetFor`, per store) it is the self, the
+  "coming up" and the "still open", but still not "what they told me an hour ago". So the demo adds the memories its
+  panel shows, read live from the store (a deleted, held, archived or replaced one is left out), under "What you kept
+  about them". It also drops the wake's "Where this folder stands" paragraph, which asks for a `session_end` handoff
+  the demo doesn't offer. A host with `nights: "host"` drops it the same way.
+- **Quiet wake.** The demo wakes with `night: true`: no night ask, no share, no first-meeting line, on a day-2 return
+  as on day 1 (test). The app's `nights` setting stays as it is: a per-store nights setting is RES1's.
+- **The quota is checked in the frame.** `limits.wrap` guards the `/mcp` door only, and the demo calls `server.call`
+  in-process, so `Demo#engine` refuses a `remember` once the store's bytes pass 2 MB. A new store is well under that
+  (test).
+- **Prices and effort.** Sonnet 5.5 at $2/$10 per MTok (cache reads $0.10), Haiku 5.5 at $0.10/$0.50, both from the
+  claude-api skill's table cached 2026-11-03, not the live pricing page. Both run at `effort: "low"`, since Sonnet
+  5.5 refuses disabled thinking. `max_tokens` 1500 covers thinking and reply together. A server-side fallback is
+  priced as the model that answered.
+- **Not verified against the live API:** no key on the machine it was built on. Everything here runs on a scripted model.
+
