@@ -4213,6 +4213,10 @@ Keep if blocks mostly bear on the question and no harm shows. Candidate follow-u
 window, rank memories nearer its end higher (the bench's "as of" breaks). **Revert:** set `FACTS_FROM_BEFORE_SIZE`
 to 0 and drop the "as of" bound in `time-ask.ts`.
 
+Also changed after this row opened (OM27-A, #1004, 2026-12-15; `src/core/recall/NOTES.md`, "OM27-A"): a stated past
+window with no match inside and none before it now shows its best 3 from AFTER it (`time: "after"` on the `mcp.recall`
+row); a block whose label says "from after it instead" is that, not TW1's. Count them apart.
+
 ## A pause holds in capture (PC1)
 
 2026-12-07, lightly held (`src/adapters/lifecycle.ts#gatePrompts`, `#notePrompt`, `claude-code/transcript.ts#promptStartKey`).
@@ -4304,6 +4308,10 @@ answer. Read: `mcp.recall` rows with `time: "thin"` against all rows with a `tim
 release; hand-read each thin answer. Baseline 0 of 69 live windowed questions (independent review, 12-10). If thin
 answers mislead (an answer treats an outside match as inside the time asked), narrow further or drop it.
 
+Also changed after this row opened (OM27-A, #1004, 2026-12-15): an event anchor dated to a month or a range now spans
+all of it (± 2 days), not its first day, so fewer anchor windows come out thin. A thin-rate drop after that release is
+partly this, not a change in what was asked.
+
 ## Owner rulings are not habituated (HB1)
 
 2026-12-15, Mike's ruling (board #183 item 2, option a): his rulings are exempt from habituation now, not after the
@@ -4336,3 +4344,8 @@ ones or noise; and every `mcp.recall` row with `time: "early"` (a stated time be
 answer said nothing was that early or took a shown match for an answer from then. If the added items are mostly noise
 live, set `FACTS_FROM_BEFORE_OPEN_SIZE` to 3 and `FACTS_BEFORE_OPEN_BAR` to 1: TW1's block again, in the blend's order. If an
 "early" answer misleads, narrow it to questions that name a thing (not "did we talk then?").
+
+Also changed after this row opened (OM27-A, #1004, 2026-12-15): a yearless day or month asked with a forward word is
+the coming one when nearer ("starting January 20" asked in December), and a stated past window with nothing inside or
+before it shows its best few after it (`time: "after"`, not `"early"`). Read `"after"` rows the same way: did the
+answer say nothing was from the time asked?
