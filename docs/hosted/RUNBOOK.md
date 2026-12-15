@@ -374,6 +374,17 @@ Each send logs `[hosted] alert.sent which=<spots-80|spots-95|spots-100|storage-7
 `alert.spots` and `alert.storage`), so a deploy doesn't re-send one. It is at least once: a send cut off by a
 crash is sent again about 15 minutes later, so now and then one may arrive twice.
 
+### Down from outside (UP1, 2026-12-15)
+
+The alerts above come from the server, so they go quiet when it's down. `.github/workflows/uptime.yml` looks
+from outside: every 15 minutes GitHub curls `/readyz` and the run fails unless every check is `ok` (five tries,
+45 seconds apart; stale backups fail it, and so does `off`, which the server itself counts as ready). GitHub emails
+a failed scheduled run to whoever last changed that file's schedule, so if someone else edits the cron line, the
+emails go to them. Once, check it reaches you: GitHub Settings > Notifications > Actions has email on for failed
+workflows, then Actions > uptime > Run workflow with a bad address (say `https://app.counterparts.ai/nope`) and
+watch for the email. Run it with the default address to check by hand. Runs can start late, and GitHub turns a
+schedule off after 60 days with no commits to the repo.
+
 ### Errors (ERR1, 2026-12-03)
 
 With `HOSTED_ALERT_EMAIL` set, the server also emails you about errors. It counts sign-in (OAuth) errors and
