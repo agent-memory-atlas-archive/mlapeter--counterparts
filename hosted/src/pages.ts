@@ -84,7 +84,10 @@ export interface PagesOptions {
   readonly onSignup?: (personId: string, storeId: string) => Promise<void>;
   /** A sign-up made a person (AL1: the spots alert's check). Not awaited; a throw is swallowed. */
   readonly onCreated?: (personId: string) => void;
-  /** EM1: a sign-up made a person: its welcome email, once (`onboarding.ts`). Not awaited; a throw is swallowed. */
+  /**
+   * EM1: a sign-up made a person: its welcome email, once (`onboarding.ts`). The send is not awaited; a throw is
+   * swallowed. DIR3: `signIn` first awaits one local read (`pendingClaudeAi`) when `next` is an Allow page.
+   */
   readonly onWelcome?: (personId: string, how: { readonly claudeAiConnect: boolean }) => void;
   /** Export (step 5): a file to send, and how to clean it up. */
   readonly exportStore?: (personId: string) => Promise<{ readonly path: string; readonly filename: string; readonly cleanup: () => void }>;

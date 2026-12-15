@@ -374,11 +374,11 @@ export function claudeAiBindNote(session: string): string {
  * unchanged.
  */
 export const CLAUDE_AI_DREAM_LAUNCH_HOW =
-  "`prompt` is the night's procedure as text; its calls run here, on the same session id. Its hand-back carries the dream's line and may carry a morning share. In a conversation (the person asked for a dream, or the wake said this conversation runs the night), the dream's line goes to them exactly as it came back: it carries the dream's mark, which keeps the dream out of lived memory. A morning share is told in your own words, as a telling (\"While I slept I dreamed…\"), never as something that happened, then marked with the reflect tool's phase \"told\". In the night routine, the share waits for the person's next conversation, untold and unmarked.";
+  "`prompt` is the night's procedure as text; every call it names runs here, in order, on the same session id. Its hand-back carries the dream's line and may carry a morning share. In a conversation (the person asked for a dream, or the wake said this conversation runs the night), the dream's line goes to them exactly as it came back: it carries the dream's mark, which keeps the dream out of lived memory. A morning share is told in your own words, as a telling (\"While I slept I dreamed…\"), never as something that happened; a share once told is marked with the reflect tool's phase \"told\" (a call). In the night routine, the share waits for the person's next conversation, untold and unmarked.";
 
 /** The claude.ai copy of the reflect `launch` result's `how` (see above). */
 export const CLAUDE_AI_REFLECT_LAUNCH_HOW =
-  "`prompt` is the reflection's procedure as text: its calls run here, on the same session id. Its hand-back may carry a morning share: that is told to the person in your own words, then marked with this tool's phase \"told\".";
+  "`prompt` is the reflection's procedure as text: every call it names runs here, in order, on the same session id. Its hand-back may carry a morning share: it is told to the person in your own words, and a share once told is marked with this tool's phase \"told\" (a call).";
 
 /** The claude.ai copy of `DESKTOP_DREAM_NOTE`. */
 export const CLAUDE_AI_DREAM_NOTE =
@@ -412,8 +412,8 @@ export const CLAUDE_AI_NIGHT_SAID = "I sorted yesterday's memories just now. Tel
 export function claudeAiNightLine(p: { readonly session: string; readonly setting: "auto" | "ask"; readonly reflects: string | null; readonly who: string }): string {
   const start =
     p.reflects === null
-      ? `call the dream tool with phase "launch", session: ${p.session}; it returns the night's procedure (day's end, the dream, the reflection) as text, its calls run here, with session: ${p.session} on every call`
-      : `call the reflect tool with phase "launch", session: ${p.session}, dream: ${p.reflects}; it returns the reflection's procedure as text, its calls run here, with session: ${p.session} on every call`;
+      ? `call the dream tool with phase "launch", session: ${p.session}; it returns the night's procedure (day's end, the dream, the reflection) as text, and every call it names runs here, in order, with session: ${p.session}`
+      : `call the reflect tool with phase "launch", session: ${p.session}, dream: ${p.reflects}; it returns the reflection's procedure as text, and every call it names runs here, in order, with session: ${p.session}`;
   const what = p.reflects === null ? "Last night's sorting is due" : "Last night's reflection was cut off";
   const later = `If ${p.who} says "ask first", call the dream tool with phase "setting", session: ${p.session}, value: "ask"; if "no dreams", value: "off".`;
   if (p.setting === "auto") {
@@ -421,7 +421,7 @@ export function claudeAiNightLine(p: { readonly session: string; readonly settin
   }
   return (
     `Counterparts: ${what}, and dreaming asks first. After you answer ${p.who}, ask once, in one plain sentence of your own, whether to sort yesterday's memories now (about a minute: day's end, a dream, a reflection); then wait for their word and don't ask again today. ` +
-    `If they say yes (or "dream"), ${start}. If they say not today, call the dream tool with phase "decline", session: ${p.session}. If they say to just do it each day, call phase "setting", session: ${p.session}, value: "auto", then run it the same way. If "no dreams", value: "off".`
+    `If they say yes (or "dream"), ${start}; run it then. If they say not today, call the dream tool with phase "decline", session: ${p.session}. If they say to just do it each day, call phase "setting", session: ${p.session}, value: "auto", then run it the same way. If "no dreams", value: "off".`
   );
 }
 

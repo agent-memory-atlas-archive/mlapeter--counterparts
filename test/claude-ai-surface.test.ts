@@ -471,7 +471,7 @@ describe("4. the tool words for chat", () => {
       if (!NOT_ON_CLAUDE_AI.has(String(name))) expect(field("recall", "handle")).toContain(`"${String(name)}"`);
     }
     // The plumbing rule is every host's negative, served whole (TC1); on claude.ai said as a fact (DIR3).
-    expect(by["remember"]?.description).toContain("A refused call is kept only when the person raised it.");
+    expect(by["remember"]?.description).toContain("A refused call is worth keeping when the person raised it.");
     // Claude Code's catch-up fields are kept, short: claude.ai's wake can carry the write-up pointer.
     expect(field("session_end", "writeUp")).toContain("ended session");
     // Not published on any host since trim PR 2: traits on a write-up entry (remember keeps them), and
@@ -496,9 +496,9 @@ describe("4. the tool words for chat", () => {
     // session_end's entry eventDate carries the dated-obligation rule; `remind` plain only for what they said),
     // 31,490 B on 2026-12-10 (DEL1: delete_memory's `now`, "remove it now"),
     // 31,591 B on 2026-12-15 (FR2 part A: session_end's rated item `lineEnough`, "the line alone was enough"),
-    // 30,786 B on 2026-12-15 (DIR3: the "Do NOT" lines said as shorter facts, remember's reading sentence softer).
+    // 30,842 B on 2026-12-15 (DIR3: the "Do NOT" lines said as shorter facts, remember's reading sentence softer; review: delete_memory's say-back kept).
     // A ceiling at the size, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_786);
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_842);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));
@@ -522,7 +522,7 @@ describe("4. the tool words for chat", () => {
     expect(Object.keys(del?.inputSchema.properties ?? {}).sort()).toEqual(["id", "now", "session", "undo"]);
     expect(del?.inputSchema.required).toEqual(["id"]);
     expect(del?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
-    expect(String((remember as unknown as { description: string }).description)).toContain("A refused call is kept only when the person raised it.");
+    expect(String((remember as unknown as { description: string }).description)).toContain("A refused call is worth keeping when the person raised it.");
     expect(String(list.find((t) => t.name === "recall")?.inputSchema.properties["handle"]?.description)).toContain('"deleted"');
     // Claude Code's own door, introduced as Claude Code (`door` says it is claude-ai, which picks the chat's list).
     const ccHttp = await serveHttp({ server: server("claude-code") });
@@ -910,7 +910,7 @@ describe("dream and reflect name the routine on claude.ai (OL1c)", () => {
     // The result agrees with the description and the routine: follow it here, no background agent.
     expect(launched["how"]).toBe(CLAUDE_AI_DREAM_LAUNCH_HOW);
     // DIR3: it says what `prompt` is and where its calls run, not "Follow `prompt` yourself".
-    expect(String(launched["how"])).toContain("`prompt` is the night's procedure as text; its calls run here, on the same session id");
+    expect(String(launched["how"])).toContain("`prompt` is the night's procedure as text; every call it names runs here, in order, on the same session id");
     expect(String(launched["how"])).not.toMatch(/follow/i);
     expect(String(launched["how"]).toLowerCase()).not.toContain("background");
     await call("dream", { phase: "writer", session: night });

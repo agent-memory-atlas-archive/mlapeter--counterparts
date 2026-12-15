@@ -548,7 +548,8 @@ export function createApp(opts: AppOptions): App {
     ...(backups === null ? {} : { onSignup: (_personId: string, storeId: string) => backups.ensureStore(storeId) }),
     // AL1: a new account may cross a spots threshold. Not awaited: an alert never delays a sign-up.
     ...(alerts === null ? {} : { onCreated: () => void alerts.check() }),
-    // EM1: the welcome, once, after the sign-up's first sign-in. Not awaited: it never delays the page.
+    // EM1: the welcome, once, after the sign-up's first sign-in. The send is not awaited; DIR3's one local read
+    // first (`pages.ts#signIn`: is the pending sign-in a claude.ai connect?) is, so the page waits on that read only.
     ...(onboard === null ? {} : { onWelcome: (personId: string, how: { readonly claudeAiConnect: boolean }) => void onboard.welcome(personId, how) }),
     exportStore,
     exportReadable,

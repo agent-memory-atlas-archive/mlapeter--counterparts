@@ -9,7 +9,7 @@
  * page here, always set when its storage works), and nothing else does: `r`/`utm_source` can be any tagged link,
  * and the referrer can come from the browser's Referer (claude.ai's included) with no site visit at all. So a
  * sign-up through the directory, an untagged /login, or a site visit whose tab storage failed, has no landing and
- * gets the pointer; accounts made before SA1 (2026-11-17) too, which is harmless: the pointer is true for them.
+ * gets the pointer; accounts made before the landing was kept (`landings`, 2026-12-07, docs/hosted/RUNBOOK.md) too, which is harmless: the pointer is true for them.
  */
 import type { Attribution } from "./accounts.js";
 

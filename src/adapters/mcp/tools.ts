@@ -1958,7 +1958,7 @@ export const CLAUDE_AI_WORDS: Readonly<
     negativeExamples: [
       "Each call holds one idea: a quote, a fact and a decision are three memories.",
       'A plan not yet done is status "planned".',
-      "A refused call is kept only when the person raised it.",
+      "A refused call is worth keeping when the person raised it.",
     ],
   },
   recall: {
@@ -1984,7 +1984,7 @@ export const CLAUDE_AI_WORDS: Readonly<
     admission:
       `When a tool result asks for a write-up. ${SESSION_END_READING} Add an entry that \`updates\` anything dated or open now done.`,
     // There is no end-of-session ask here; `session` says where the id comes from (DIR3: facts, not orders).
-    negativeExamples: ["Each entry holds one idea; a turn-by-turn retelling is not a memory.", "A refused call is kept only when the person raised it."],
+    negativeExamples: ["Each entry holds one idea; a turn-by-turn retelling is not a memory.", "A refused call is worth keeping when the person raised it."],
   },
   chapter: {
     summary:
@@ -2307,10 +2307,10 @@ export const CLAUDE_AI_DELETE: ToolSpec = {
   annotations: annotate("Delete a memory", { readOnly: false, destructive: true }),
   summary: `Delete one memory the person asks you to delete. It is hidden at once and erased for good after 24 hours; until then \`undo: true\` brings it back, and recall "${DELETED_HANDLE}" lists what waits to be erased.`,
   admission:
-    "When the person asks to delete a memory: by the id of one shown in this conversation, once it is clear which memory they mean. The result says what was done, in words for them.",
+    "When the person asks to delete a memory: by the id of one shown in this conversation, once it is clear which memory they mean (if more than one could be meant, the person picks). The result says what was done, in words for them.",
   // DIR3: facts about the tool, not orders.
   negativeExamples: [
-    "It deletes only what the person asked to delete, never to tidy up: unused memories fade on their own.",
+    "It is for what the person asked to delete, not for tidying up: unused memories fade on their own.",
     "A correction is saved with `remember` and `updates`, not a delete.",
   ],
   privileges: [
