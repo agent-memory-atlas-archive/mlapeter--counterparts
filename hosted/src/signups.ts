@@ -10,6 +10,7 @@
  * count every sign-up that happened, and a deleted account's tombstone keeps its
  * date, so an old week's number doesn't drop when someone leaves — until the
  * tombstone is erased, 365 days after the delete (AR1, CONTRACT §31c).
+ * A demo visitor (`people.kind = 'demo'`, DEMO D1) is no sign-up and is never counted.
  *
  * A WEEK starts Monday 00:00 UTC and is named by that Monday's date. No week is
  * left out between the first sign-up and now, so a quiet week reads as 0.
@@ -112,7 +113,7 @@ export function signupsCommand(path: string, now: number = Date.now()): { text: 
     const db = openReadOnly(path, !wal);
     try {
       db.exec(`PRAGMA busy_timeout = ${String(BUSY_WAIT_MS)}`);
-      const rows = db.prepare("SELECT created_at, state FROM people").all() as { created_at: number; state: string }[];
+      const rows = db.prepare("SELECT created_at, state FROM people WHERE kind IS NULL OR kind = 'reviewer'").all() as { created_at: number; state: string }[];
       return { text: renderSignups(rows, now) };
     } finally {
       db.close();

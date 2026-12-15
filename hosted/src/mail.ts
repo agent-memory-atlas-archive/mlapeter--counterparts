@@ -152,7 +152,7 @@ export function mailCommand(
         .prepare(
           `SELECT p.id, p.created_at, p.state, p.last_seen_on,
              (p.kind IS 'reviewer' OR EXISTS (SELECT 1 FROM identities i WHERE i.person_id = p.id AND i.kind = 'email' AND (${match}))) AS ours
-           FROM people p ORDER BY p.created_at, p.id`,
+           FROM people p WHERE p.kind IS NULL OR p.kind = 'reviewer' ORDER BY p.created_at, p.id`,
         )
         .all(...likes) as PersonRow[];
       const emails = db.prepare("SELECT person_id, value FROM identities WHERE kind = 'email'").all() as { person_id: string; value: string }[];
