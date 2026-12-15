@@ -368,13 +368,17 @@ export function claudeAiBindNote(session: string): string {
  * dream's line shown as it came back, the share told as a telling and marked
  * told — is every host's, except that a share left in the night routine waits
  * for the next conversation (the routine's own prompt says so too).
+ * DIR3 (2026-12-15, the directory's 2.F): said as what the result returns and
+ * what its hand-back carries, not "Follow `prompt` yourself, here, step by
+ * step"; every fact the night needs is kept. Desktop's copies (below) are
+ * unchanged.
  */
 export const CLAUDE_AI_DREAM_LAUNCH_HOW =
-  "Follow `prompt` yourself, here, step by step, through every call it names, passing the same session. In the night routine, a morning share it leaves is for the person's next conversation: do not tell it there or mark it told. In a conversation (the person asked you to dream, or the wake said this conversation runs the night), show them the dream's line from the hand-back exactly as it came back — it carries the dream's mark, which keeps the dream out of lived memory — and if a morning share follows, tell it in your own words, as a telling (\"While I slept I dreamed…\"), then call the reflect tool with phase \"told\" — never state what was dreamed as something that happened.";
+  "`prompt` is the night's procedure as text; its calls run here, on the same session id. Its hand-back carries the dream's line and may carry a morning share. In a conversation (the person asked for a dream, or the wake said this conversation runs the night), the dream's line goes to them exactly as it came back: it carries the dream's mark, which keeps the dream out of lived memory. A morning share is told in your own words, as a telling (\"While I slept I dreamed…\"), never as something that happened, then marked with the reflect tool's phase \"told\". In the night routine, the share waits for the person's next conversation, untold and unmarked.";
 
 /** The claude.ai copy of the reflect `launch` result's `how` (see above). */
 export const CLAUDE_AI_REFLECT_LAUNCH_HOW =
-  "Follow `prompt` yourself, here, step by step, passing the same session. When it finishes, if it left a morning share, tell it to the person in your own words, then call this tool with phase \"told\".";
+  "`prompt` is the reflection's procedure as text: its calls run here, on the same session id. Its hand-back may carry a morning share: that is told to the person in your own words, then marked with this tool's phase \"told\".";
 
 /** The claude.ai copy of `DESKTOP_DREAM_NOTE`. */
 export const CLAUDE_AI_DREAM_NOTE =
@@ -408,12 +412,12 @@ export const CLAUDE_AI_NIGHT_SAID = "I sorted yesterday's memories just now. Tel
 export function claudeAiNightLine(p: { readonly session: string; readonly setting: "auto" | "ask"; readonly reflects: string | null; readonly who: string }): string {
   const start =
     p.reflects === null
-      ? `call the dream tool with phase "launch", session: ${p.session}, and follow the prompt it returns yourself, here, step by step (day's end, the dream, the reflection), passing session: ${p.session} on every call`
-      : `call the reflect tool with phase "launch", session: ${p.session}, dream: ${p.reflects}, and follow the prompt it returns yourself, here, step by step, passing session: ${p.session} on every call`;
+      ? `call the dream tool with phase "launch", session: ${p.session}; it returns the night's procedure (day's end, the dream, the reflection) as text, its calls run here, with session: ${p.session} on every call`
+      : `call the reflect tool with phase "launch", session: ${p.session}, dream: ${p.reflects}; it returns the reflection's procedure as text, its calls run here, with session: ${p.session} on every call`;
   const what = p.reflects === null ? "Last night's sorting is due" : "Last night's reflection was cut off";
   const later = `If ${p.who} says "ask first", call the dream tool with phase "setting", session: ${p.session}, value: "ask"; if "no dreams", value: "off".`;
   if (p.setting === "auto") {
-    return `Counterparts: ${what}, and this conversation runs it (the first today; no other conversation is told). Run it now, before you reply: ${start}, without narrating the steps. The prompt's "final message" rule is for a night routine, not this chat: your final message is your reply to ${p.who}, with the dream's line shown once as it came back. Then write that reply: answer what they said, and say this line once — "${CLAUDE_AI_NIGHT_SAID}" ${later}`;
+    return `Counterparts: ${what}, and this conversation runs it (the first today; no other conversation is told). Run it now, before you reply: ${start}. The prompt's "final message" rule is for a night routine, not this chat: your final message is your reply to ${p.who}, with the dream's line shown once as it came back. Then write that reply: answer what they said, and say this line once — "${CLAUDE_AI_NIGHT_SAID}" ${later}`;
   }
   return (
     `Counterparts: ${what}, and dreaming asks first. After you answer ${p.who}, ask once, in one plain sentence of your own, whether to sort yesterday's memories now (about a minute: day's end, a dream, a reflection); then wait for their word and don't ask again today. ` +

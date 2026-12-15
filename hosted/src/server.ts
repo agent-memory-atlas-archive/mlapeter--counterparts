@@ -184,7 +184,7 @@ export const DOOR_WORDS = {
   restoring: "503: this memory is being restored from its backup. Try again in a few minutes.\n",
   badTarget: "400: the request target must be a path on this server.\n",
   notFound: "Not found. The MCP endpoint is /mcp.\n",
-  failed: "500: something went wrong on the server. Try again; if it keeps happening, open an issue at https://github.com/mlapeter/counterparts/issues.\n",
+  failed: "500: something went wrong on the server. Try again; if it keeps happening, write to support@counterparts.ai.\n",
 } as const;
 
 function text(res: ServerResponse, status: number, body: string, extra: Record<string, string> = {}): void {
