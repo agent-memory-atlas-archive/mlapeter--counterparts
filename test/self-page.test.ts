@@ -16,7 +16,7 @@ import { join } from "node:path";
 
 import { Counterpart } from "../src/core/counterpart.js";
 import { episodeGate } from "../src/core/bridge.js";
-import { runCycle } from "../src/core/sleep/index.js";
+import { phaseReport, runCycle } from "../src/core/sleep/index.js";
 import { Store, rowTombstoned } from "../src/core/store/index.js";
 import { openDb } from "../src/core/store/db.js";
 import { snapshot } from "../src/adapters/cli/index.js";
@@ -1356,31 +1356,40 @@ describe("the page on the rows floor", () => {
     expect(restored.readVersion(id, 1).body).toBe(PAGE);
   });
 
-  test("the version prune takes the page's OLD WORDS with it — ruling 1, made visible", () => {
-    // Owner ruling 1 (2026-09-18): the prune stays, at 90 lived days, and
-    // self-page versions follow the same 90 for now. What changed underneath
-    // that number is the point of this test: a version row used to be a NOTE
-    // about a file that was never deleted, so the prune cost the history its
-    // index and nothing else. The words are in the row now, so the prune
-    // deletes the owner's earlier page. `retentionDays` is short here to make a
-    // 90-day rule observable in one test.
+  test("the night's version prune KEEPS every old page version and still prunes an ordinary memory's (owner, 2026-12-15)", () => {
+    // Owner ruling of 2026-12-15 ("yes keep all of those") reverses ruling 1 of
+    // 2026-09-18 for the page: its old versions are exempt from the ordinary
+    // retention. Run through the REAL cycle's versions phase, beside an ordinary
+    // memory revised the same day, which still goes. `retentionDays` is short
+    // here to make a 90-day rule observable in one test.
     const s = store({ retentionDays: 1 });
     const me = self(s);
     me.revisePage(PAGE, { reason: "first", by: "owner" });
     me.revisePage(PAGE_TWO, { reason: "second", by: "session" });
     const id = findSelfPage(s) as string;
     expect(s.versions(id).map((v) => v.body)).toEqual([PAGE]);
+    const plain = s.put({ type: "memory", kind: "fact", body: "The ferry leaves at nine." } satisfies PutInput);
+    s.revise(plain, { body: "The ferry leaves at ten." });
+    expect(s.versions(plain).length).toBe(1);
 
     s.advanceClock("2026-09-20");
     s.advanceClock("2026-09-21");
     s.advanceClock("2026-09-22");
-    const report = s.pruneSupersededVersions();
-    expect(report.pruned).toBe(1);
-    // The old page is GONE, words and all — and the live page is untouched.
-    expect(s.versions(id)).toEqual([]);
-    expect(me.pageVersions()).toEqual([]);
+    const report = runCycle({ store: s, date: "2026-09-23", render: () => ({ bytes: 1 }) });
+    const versions = phaseReport(report, "versions");
+    expect(versions.status).toBe("ran");
+    expect(versions.changed).toBe(1);
+    const ev = report.events.find((e) => e.name === "sleep.versions.pruned");
+    expect(ev?.data).toMatchObject({ count: 1, kept: 1 });
+
+    // The ordinary memory's old words went; the page's did not.
+    expect(s.versions(plain)).toEqual([]);
+    expect(s.versions(id).map((v) => v.body)).toEqual([PAGE]);
+    expect(me.pageVersions().length).toBe(1);
     expect(me.page()?.body).toBe(PAGE_TWO);
-    expect(readSelfPage(s)?.body).toBe(PAGE_TWO);
+    // And the store method alone, asked again, still keeps it and counts it.
+    expect(s.pruneSupersededVersions()).toMatchObject({ pruned: 0, kept: 1 });
+    expect(s.versions(id).map((v) => v.body)).toEqual([PAGE]);
   });
 
   test("a REMOVED page row is skipped and the session still starts; one whose WORDS went missing is not", () => {

@@ -1232,13 +1232,13 @@ describe("revision + bounded versioning", () => {
     expect(s.livedDay()).toBe(5);
 
     report = s.pruneSupersededVersions();
-    expect(report).toEqual({ pruned: 1, cutoffDay: 2, retentionDays: 3 });
+    expect(report).toEqual({ pruned: 1, kept: 0, cutoffDay: 2, retentionDays: 3 });
     expect(s.versions(v1)).toEqual([]);
     // What prunes is the version ROW. The forwarding address and the prose remain.
     expect(s.resolve(v1)).toBe(v2);
     expect(s.readProse(v1).body).toBe("old belief");
     const pruneEvents = s.events("store.versions.pruned");
-    expect(pruneEvents.at(-1)?.data).toEqual({ count: 1, cutoffDay: 2, retentionDays: 3 });
+    expect(pruneEvents.at(-1)?.data).toEqual({ count: 1, kept: 0, cutoffDay: 2, retentionDays: 3 });
   });
 
   test("H defaults to 90 lived days and is tunable", () => {

@@ -551,7 +551,8 @@ proposals and their archive; render and delivery telemetry.
     consolidating unchanged, and `scanActive` cannot see it. **It is not a
     recall candidate and cannot be expanded by id**: the page is delivered whole at every
     wake, and a row that is already in the context is not a memory coming to mind. Its OLD
-    VERSIONS take the ordinary retention, deliberately un-special-cased (owner ruling 1).
+    VERSIONS are all kept, at any age (owner, 2026-12-15, reversing ruling 1 of 2026-09-18):
+    the version prune exempts the page's row.
     Proved by a test that runs a full cycle and the prune over a store holding a page with
     two versions.
 16. **[M]** **The page is what "Who I am" prints, first and as is** — less any

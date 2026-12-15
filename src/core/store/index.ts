@@ -4348,21 +4348,39 @@ export class Store {
    * is the general steer: simple, elegant working-memory mechanics over keeping
    * everything, and losing some history after a month or two is an acceptable
    * price. Our own store sets `retentionDays` high for debugging.
-   * `test/self-page.test.ts` makes the cost visible on the self page, which is
-   * where an owner would feel it first.
+   *
+   * **Except the self page** (owner, 2026-12-15: "yes keep all of those",
+   * reversing ruling 1 for the page): every old version of the page's row is
+   * kept, whatever its age, on every store, local and hosted. `pruned` counts
+   * only what went; `kept` counts the page versions the cutoff would have taken.
+   * `test/self-page.test.ts` proves it through the night's versions phase.
    */
   pruneSupersededVersions(): PruneReport {
     const report = this.mutate("pruneSupersededVersions", () => {
       const cutoffDay = this.livedDay() - this.retentionDays;
-      const doomed = this.ops.all<VersionRow>(
-        "SELECT * FROM versions WHERE version_day < ?",
+      // The self page's row keeps every version (owner, 2026-12-15): the row
+      // with `type = 'schema'`, `kind = 'self'`, `meta.role = 'page'`
+      // (`self/page.ts#SELF_PAGE_ROLE`, spelled here because store/ imports
+      // nothing from self/). One indexed lookup of at most a handful of rows.
+      const pageRows = `SELECT id FROM memories WHERE type = 'schema' AND kind = 'self'
+         AND json_valid(meta) AND json_extract(meta, '$.role') = 'page'`;
+      const doomed = this.ops.get<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM versions WHERE version_day < ? AND memory_id NOT IN (${pageRows})`,
+        cutoffDay,
+      )?.n ?? 0;
+      const kept = this.ops.get<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM versions WHERE version_day < ? AND memory_id IN (${pageRows})`,
+        cutoffDay,
+      )?.n ?? 0;
+      this.ops.run(
+        `DELETE FROM versions WHERE version_day < ? AND memory_id NOT IN (${pageRows})`,
         cutoffDay,
       );
-      this.ops.run("DELETE FROM versions WHERE version_day < ?", cutoffDay);
-      return { pruned: doomed.length, cutoffDay, retentionDays: this.retentionDays };
+      return { pruned: doomed, kept, cutoffDay, retentionDays: this.retentionDays };
     });
     this.emit("store.versions.pruned", undefined, {
       count: report.pruned,
+      kept: report.kept ?? 0,
       cutoffDay: report.cutoffDay,
       retentionDays: report.retentionDays,
     });

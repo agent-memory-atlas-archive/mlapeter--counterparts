@@ -202,6 +202,10 @@ ended up with canonical state spread across a prose store plus half a dozen side
   cost changed at the floor and the ruling was taken knowing it: a version row now holds
   the owner's earlier WORDS, where it used to hold a note about a file that was never
   deleted. His steer: simple working-memory mechanics over keeping everything.*
+  **The self page's versions are exempt** (owner, 2026-12-15, reversing ruling 1 for the
+  page): `pruneSupersededVersions` keeps every version of the row with `type = 'schema'`,
+  `kind = 'self'`, `meta.role = 'page'`, at any age, on every store, and reports them as
+  `kept`, never in `pruned`.
 - **Local-only absolutism is released**; the property is **no silent egress** (owner
   rescope 2, settled).
 - **The v1 → v2 import is gone** (owner ruling 6, 2026-09-18, and F8): `tools/migrate/**`
