@@ -2400,8 +2400,10 @@ The prompt hook and footnote ranking are untouched (no time window is read there
 ## 2026-12-15 — FR2 part A: "the line alone was enough" beside each rating
 
 - Instrumentation for the footnote-line experiment (FR2 part B): how often a footnote did its work from its
-  line, unopened. Fable's read of the footnote data: most real use happens without opening, so opens and
-  boundary credit cannot judge a line; the rater can. FR1's check said the ratings can judge it.
+  line, unopened. Fable's read of the footnote data (12-10) asked for it as a yes/no beside the score, not a
+  fifth level, so old and new ratings stay comparable (902 of 1,171 useful ratings needed no open, 11-12). FR1's
+  ratings check (12-10): ratings can judge experiments with a correction; opens and boundary credit can't, since
+  ~85-90% of real footnote use works without an open.
 - Where ratings are collected: only `session_end`'s `rated` (chapter takes `drewOn`, not `rated`). The field is
   an optional `lineEnough` on each item; the item schema carries the words ("The line alone was enough; I
   didn't need to open it."), the Stop ask does not (it is paid every turn). +101 B on claude.ai's tool list.
