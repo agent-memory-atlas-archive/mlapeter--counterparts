@@ -134,6 +134,7 @@ import {
 import type { WriteUpAnswer, WriteUpClaim, WriteUpProgress } from "../sessions.js";
 import { readMemoriesList } from "./server-args.js";
 import { DATED_WRITE_UP_RULE } from "../../core/date-hint.js";
+import { LEVEL_ASK_CLAUSE } from "../../core/store/feelings.js";
 import type { HeldSession } from "../../core/remember/index.js";
 
 /** Every way the door refuses. */
@@ -455,6 +456,8 @@ async function handOver(
         `Lines marked ${WRITE_UP_REPLY_MARK} are what that session said back — context for what was said to it; you are writing it up second-hand. ` +
         `A day still ahead that it names ("thursday", "the 15th", "next week") goes in that memory's eventDate as a calendar day (YYYY-MM-DD), counted from when it was said (saidOn: ${saidOn}), not from today, and even if that day has passed by now; a word like "thursday" in the field is read from today, and in the text alone it never comes back. ` +
         `${DATED_WRITE_UP_RULE} ` +
+        // MW1: a feeling it carried, at its level when it was more or less than ordinary.
+        `Feelings: ${LEVEL_ASK_CLAUSE}. ` +
         WRITE_UP_PLUMBING_RULE +
         (part < parts.length
           ? st.granted

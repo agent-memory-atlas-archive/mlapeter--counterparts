@@ -367,7 +367,8 @@ export const STORY_PROPERTY = {
 const FEELINGS_PROPERTY = {
   type: "array",
   items: { type: "string" },
-  description: "One per feeling: \"self: relieved — what carried it\" (or owner:). One feeling word, then what carried it; an unusual word takes its core in parentheses: \"word (calm) — …\".",
+  description:
+    "One per feeling: \"self: relieved — what carried it\" (or owner:). Name a level when it was more or less than ordinary: \"relieved (strong) — …\" (faint, mild, strong, overwhelming); an unusual word takes its core: \"word (calm)\".",
 } as const;
 
 /**
@@ -378,7 +379,7 @@ const FEELINGS_PROPERTY = {
 const FEELINGS_NOW_PROPERTY = {
   type: "array",
   items: { type: "string" },
-  description: "When a memory shown here feels different now: \"<id>: word — what changed\".",
+  description: "When a memory shown here feels different now: \"<id>: word (level) — what changed\".",
 } as const;
 
 /**
@@ -2195,6 +2196,8 @@ export const CLAUDE_AI_TRIM: Readonly<Partial<Record<ToolName, ClaudeAiTrim>>> =
       // after the opus week eval of #822 (Claude Code and Desktop only).
       memories: "One idea each; `[]` only when nothing happened since you last wrote.",
       "memories[].about": CLAUDE_AI_ABOUT_TEXT,
+      // MW1 (2026-12-15): remember's feelings words, said once on this list; the level ask paid for here.
+      "memories[].feelings": 'As remember\'s feelings: "self: relieved — what carried it", a level when more or less than ordinary.',
       handoff: 'Optional, not a memory: where open work stands and what the next conversation should pick up ("next: X (waiting on Y)"). "" retires it.',
     },
   },

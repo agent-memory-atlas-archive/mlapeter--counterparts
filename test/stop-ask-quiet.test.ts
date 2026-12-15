@@ -630,8 +630,9 @@ describe("the person reads one line, the model reads two (decision 1)", () => {
     // 770 since 2026-10-27: the settlesWhen invitation (51 characters, F1).
     // 810 since 2026-12-01: a new handoff replaces your own; retire is for others'.
     // 900 since 2026-12-06: the dated-obligation clause, last in the list (P8 lane W, ~90 characters).
-    expect(text.length).toBeLessThanOrEqual(900);
-    expect(stopAsk(UUID, 1234).length).toBeLessThanOrEqual(900);
+    // 970 since 2026-12-15: a feeling's level if more or less than ordinary (MW1, 67 characters).
+    expect(text.length).toBeLessThanOrEqual(970);
+    expect(stopAsk(UUID, 1234).length).toBeLessThanOrEqual(970);
   });
 
   test("the chapter number is the store's, on every chapter including the first", () => {

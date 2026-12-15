@@ -64,6 +64,7 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { lookupWord } from "../feelings-wheel.js";
 import { emotionalIntensity } from "../physics/index.js";
 import { isReaderHostRow, readerWrittenLine } from "../reader-note.js";
 import { earlierMark, foldedOver, headOf, isHandoff, isSelfPage } from "../recall/index.js";
@@ -77,6 +78,8 @@ import {
   TRAIT_AXES,
   TRAIT_CARRIED_BY_MAX_CHARS,
   isStoreError,
+  readIntensifier,
+  readLevelWord,
   repairEmotion,
   splitNote,
 } from "../store/index.js";
@@ -812,6 +815,8 @@ export interface LaterFeelingInput {
   readonly core?: unknown;
   readonly emotion?: unknown;
   readonly strength?: unknown;
+  /** MW1: a level in words (faint, mild, strong, overwhelming), read when `strength` is left out. */
+  readonly level?: unknown;
   readonly valence?: unknown;
   readonly carried_by?: unknown;
 }
@@ -4481,10 +4486,20 @@ export class Reflections {
     const carried = this.words(split?.carriedBy ?? sentCarried, o.session, CARRIED_BY_MAX_CHARS, true);
     const strength = typeof f.strength === "number" && Number.isFinite(f.strength) ? Math.max(0, Math.min(1, f.strength)) : undefined;
     const valence = typeof f.valence === "number" && Number.isFinite(f.valence) ? Math.max(-1, Math.min(1, f.valence)) : undefined;
+    // MW1: a level in words, or the words before the feeling that say how
+    // much of it ("deeply moved": moved, strong) — the word kept.
+    let emotion = split?.emotion ?? sent.text;
+    let level = typeof f.level === "string" ? readLevelWord(f.level) : typeof f.strength === "string" ? readLevelWord(f.strength) : undefined;
+    const lead = lookupWord(emotion) === undefined ? readIntensifier(emotion) : null;
+    if (lead !== null && lookupWord(lead.word) !== undefined) {
+      emotion = lead.word;
+      if (level === undefined && lead.level !== null) level = lead.level;
+    }
     const feeling: FeelingInput = {
       whose: o.whose ?? "self",
       core: typeof f.core === "string" ? f.core : "",
-      emotion: split?.emotion ?? sent.text,
+      emotion,
+      ...(strength === undefined && level !== undefined ? { level } : {}),
       // Left out, the store gives it the word's default, capped below the
       // fast lane, as for a session's feeling (review of #301, m2) — not 0.
       ...(strength === undefined ? {} : { strength }),

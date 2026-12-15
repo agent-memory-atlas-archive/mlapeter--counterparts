@@ -85,11 +85,11 @@ import { Associate } from "./associate/index.js";
 import { namedOtherDays } from "./date-hint.js";
 import { lineOf } from "./fit/index.js";
 import { NOT_CARRIED_REMIND_META, THREAD_CLOSED_BY_META_KEY, UNRESOLVED_META_KEY } from "./mint.js";
-import { band, changedFade, cosine, fadeOf, strength, unfade } from "./physics/index.js";
+import { band, changedFade, cosine, emotionalIntensity, fadeOf, strength, unfade } from "./physics/index.js";
 import { CUE_MODE_META, DATE_FROM_META, DATE_MOVED_TO_META, cueModeOf, recurrenceOf } from "./prospective/index.js";
 import { earlierMark, foldedOver, headOf, isBeliefRow, isHandoff } from "./recall/index.js";
 import { similarity } from "./remember/index.js";
-import { RECURRING_META, isStoreError, rowTombstoned, statusOf } from "./store/index.js";
+import { RECURRING_META, isStoreError, rowToPhysics, rowTombstoned, statusOf } from "./store/index.js";
 import { isCounterpartIdentityRow, isReaderHostRow, readerNoteLine } from "./reader-note.js";
 import type { ContradictionRow, MemoryRow, Store } from "./store/index.js";
 import { FOLD_SOURCE, SETTLE_HOWS } from "./types.js";
@@ -899,7 +899,11 @@ export function supersede(store: Store, input: SupersedeInput, opts: { retarget?
   // reminder's row (bookkeeping nobody wrote), nor a fold (a dream cannot
   // answer it; a strongly felt self or person part is kept out of the fold).
   if (how !== "open" && input.source !== DREAM_MERGE_SOURCE && input.source !== REMINDER_MOVED_SOURCE && input.source !== FOLD_SOURCE) {
-    const felt = store.row(over)?.feeling_peak ?? null;
+    // MW1 (2026-12-15): its intensity as weight reads it (`emotionalIntensity`)
+    // — so a memory held up by a numeric score alone is asked too, and a
+    // feeling-now is how it can come down.
+    const overRow = store.row(over);
+    const felt = overRow === undefined ? null : emotionalIntensity(rowToPhysics(overRow));
     if (typeof felt === "number" && felt > 0) notes.push(feelingInvite(over, felt));
   }
   // OUT OF RECALL: archived `corrected`. The reason is recorded, so an undo

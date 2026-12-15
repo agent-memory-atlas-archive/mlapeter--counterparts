@@ -60,6 +60,8 @@ import {
   checkTraits,
   defaultStrength,
   foldMarkFrom,
+  levelStrength,
+  readLevelWord,
   inheritFrom,
   isStoreError,
   occurredOnOf,
@@ -361,6 +363,8 @@ export interface DreamChange {
   readonly core?: string;
   readonly emotion?: string;
   readonly strength?: number;
+  /** MW1: a level in words (faint, mild, strong, overwhelming), read when `strength` is left out. */
+  readonly level?: string;
   readonly carried_by?: string;
   readonly why?: string;
   readonly relevance?: number;
@@ -3831,7 +3835,9 @@ export class Dreams {
     // How it feels NOW can be as strong as it ever was, never stronger: a
     // dream records softening; it cannot manufacture a feeling that would
     // raise the memory or open the core's fast lane.
-    const peak = emotionalIntensity(this.store.physicsOf(row.id));
+    // Its peak as before MW1 (the numeric score beside the latest recording's
+    // peak), not "the latest alone": a dream's cap is not where weight is set.
+    const peak = emotionalIntensity({ ...this.store.physicsOf(row.id), feelingLater: false });
     const sent = this.words(String(change.emotion ?? ""), dream, false, CARRIED_BY_MAX_CHARS);
     if (!sent.ok) return { ok: false, reason: sent.reason, detail: `emotion: ${sent.detail}` };
     const notes: string[] = [];
@@ -3845,7 +3851,14 @@ export class Dreams {
     const emotion = split?.emotion ?? sent.text;
     // Left out, the strength a session's feeling would get (the word's
     // default, capped below the fast lane — review of #301, m2), not 0.
-    const given = change.strength === undefined || change.strength === null ? defaultStrength(core, emotion) : Number(change.strength);
+    // A level in words (MW1) stands in for a number around that default.
+    const level = typeof change.level === "string" ? readLevelWord(change.level) : undefined;
+    const given =
+      change.strength === undefined || change.strength === null
+        ? level !== undefined
+          ? levelStrength(level, core, emotion)
+          : defaultStrength(core, emotion)
+        : Number(change.strength);
     const s = Math.max(0, Math.min(given, peak));
     return {
       ok: true,
