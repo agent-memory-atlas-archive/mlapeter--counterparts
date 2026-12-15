@@ -368,7 +368,7 @@ const FEELINGS_PROPERTY = {
   type: "array",
   items: { type: "string" },
   description:
-    "One per feeling: \"self: relieved — what carried it\" (or owner:). Name a level when it was more or less than ordinary: \"relieved (strong) — …\" (faint, mild, strong, overwhelming); an unusual word takes its core: \"word (calm)\".",
+    "One per feeling: \"self: relieved — what carried it\" (or owner:). One feeling word, then what carried it; name a level when it was more or less than ordinary: \"relieved (strong) — …\" (faint, mild, strong, overwhelming); an unusual word takes its core: \"word (calm)\".",
 } as const;
 
 /**
@@ -2171,7 +2171,15 @@ const CLAUDE_AI_ABOUT_TEXT = "me, us (the two of you), owner (them as a person),
  */
 export const CLAUDE_AI_TRIM: Readonly<Partial<Record<ToolName, ClaudeAiTrim>>> = {
   remember: {
-    fields: { about: CLAUDE_AI_ABOUT_TEXT },
+    fields: {
+      about: CLAUDE_AI_ABOUT_TEXT,
+      // MW1 (2026-12-15): the example already shows one word, then what carried it; the level ask is paid for here.
+      feelings: (was) => {
+        const now = was.replace("One feeling word, then what carried it; name", "Name");
+        if (now === was) throw new Error("CLAUDE_AI_TRIM: remember.feelings was reworded");
+        return now;
+      },
+    },
     // DIR1: delete from chat is its own tool here (`CLAUDE_AI_DELETE`), so `remember` only adds.
     drop: ["remove"],
   },

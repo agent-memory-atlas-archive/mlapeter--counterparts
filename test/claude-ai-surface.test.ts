@@ -256,7 +256,8 @@ const REVIEWED: Record<string, unknown> = {
   "remember": {
     "claims": [],
     "fields": {
-      "about": "d8ed8f5286"
+      "about": "d8ed8f5286",
+      "feelings": "f6b643fe61"
     },
     "drop": {
       "remove": "1c43aa196c"
@@ -294,6 +295,7 @@ const REVIEWED: Record<string, unknown> = {
       "session": "b2fd9d725b",
       "memories": "d0ac7ac880",
       "memories[].about": "9bb6cfb6c8",
+      "memories[].feelings": "f6b643fe61",
       "handoff": "9d000a4c5d"
     },
     "drop": {}
@@ -457,7 +459,8 @@ describe("4. the tool words for chat", () => {
       expect(field(tool, `${at}eventDate`)).not.toContain("refused");
       expect(field(tool, `${at}unresolved`)).toContain("true only when something is blocked on it");
       expect(field(tool, `${at}unresolved`)).toContain("Never curiosity");
-      expect(field(tool, `${at}feelings`)).toContain("One feeling word");
+      // MW1 (2026-12-15): the level, asked for when the feeling was more or less than ordinary.
+      expect(field(tool, `${at}feelings`)).toContain("more or less than ordinary");
       expect(field(tool, `${at}about`)).toContain("Mark anything personal owner or us");
     }
     expect(field("remember", "feelingsNow")).toContain("feels different now");
