@@ -134,3 +134,54 @@ describe("P4(iii). an event anchor dated to a month is the whole month", () => {
     expect(timeLine(got.answer)).toContain(`→ 05-10 (${move}), window 05-08..05-12`);
   });
 });
+
+describe("P4(ii). a stated window with nothing inside and nothing before shows the best few after it", () => {
+  /** One unrelated early row (it blocks P-E's "nothing is dated that early"), and the matches all after the window. */
+  function laterStore(): { c: Counterpart; later: string[] } {
+    const c = brain();
+    seed(c);
+    c.store.put({ type: "memory", kind: "fact", body: "Renewed the car registration.", occurredOn: "2023-01-12" });
+    const later = [
+      c.store.put({ type: "memory", kind: "fact", body: "The zqstorytelling zqworkshop covers voice and pacing.", occurredOn: "2024-09-15" }),
+      c.store.put({ type: "memory", kind: "fact", body: "Signed up for the zqstorytelling zqworkshop.", occurredOn: "2024-08-01" }),
+    ];
+    return { c, later };
+  }
+
+  test("through the tool: a stated day before every match says nothing is from then and shows them, labelled", async () => {
+    const { c, later } = laterStore();
+    const got = await facts(server(c), "What did the zqstorytelling zqworkshop cover on 2024-03-05?");
+    expect(timeLine(got.answer)).toContain("2024-03-05 → 2024-03-05");
+    // On master: "Nothing matched." and no ids.
+    expect(got.answer).not.toContain("Nothing matched. Try");
+    expect(got.answer).toContain("Nothing matched inside the time asked.");
+    expect(got.answer).toContain("nothing from the time asked; from after it instead (the best 2 of 2; not in the time asked):");
+    expect(got.answer).not.toContain("nothing is dated that early");
+    expect(new Set(got.ids)).toEqual(new Set(later));
+    const row = JSON.parse(c.store.eventLog({ name: "mcp.recall", order: "desc", limit: 1 })[0]?.payload ?? "{}") as Record<string, unknown>;
+    expect(row["time"]).toBe("after");
+  });
+
+  test("guard: a cutoff (\"before D\") shows nothing from after it", async () => {
+    const { c } = laterStore();
+    const got = await facts(server(c), "What did the zqstorytelling zqworkshop cover before 2024-03-05?");
+    expect(got.answer).not.toContain("from after it instead");
+    expect(got.ids).toEqual([]);
+  });
+
+  test("guard: a match before the window keeps TW1's block, not the after one", async () => {
+    const { c } = laterStore();
+    const old = c.store.put({ type: "memory", kind: "fact", body: "A zqstorytelling zqworkshop flyer, back in 2023.", occurredOn: "2023-11-02" });
+    const got = await facts(server(c), "What did the zqstorytelling zqworkshop cover on 2024-03-05?");
+    expect(got.answer).toContain("outside the window, from before it");
+    expect(got.answer).not.toContain("from after it instead");
+    expect(got.ids).toContain(old);
+  });
+
+  test("guard: a question that is only time stays empty", async () => {
+    const { c } = laterStore();
+    const got = await facts(server(c), "what happened on 2024-03-05?");
+    expect(got.ids).toEqual([]);
+    expect(got.answer).not.toContain("from after it instead");
+  });
+});

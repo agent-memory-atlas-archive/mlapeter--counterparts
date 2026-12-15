@@ -696,6 +696,12 @@ export interface FactsResult {
      * from after the window, not before it.
      */
     readonly early?: string;
+    /**
+     * Set when a stated window holds no match and none lies before it, but
+     * some lie after it (OM27-A, P4(ii)): `items` are the best of those, and
+     * `of` counts them.
+     */
+    readonly after?: true;
   };
   /**
    * The title tail: up to `FACTS_TAIL_SIZE` matches after this page's, in
@@ -1597,6 +1603,8 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
   // of the page's results. Page 1 only.
   const before: FactItem[] = [];
   let beforeOf = 0;
+  /** The block holds the best few from AFTER the window (P4(ii)), not before it. */
+  let after = false;
   // ── a stated time before anything remembered (HR2, OM10's P-E) ─────────
   // "Is my birth date 1982-10-08?" opened a window in 1982 on a store that
   // begins in 2025: nothing can be inside it, so the fence said nothing and
@@ -1714,6 +1722,43 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
       take([...byScore].sort(byBlend), FACTS_FROM_BEFORE_OPEN_SIZE, FACTS_BEFORE_OPEN_BAR * rankBar);
       picks.sort(byBlend);
     }
+    // ── nothing inside, nothing before: the best few AFTER it (OM27-A, P4(ii)) ──
+    // A stated window (a day, a range, a week, a month) that holds no match
+    // and has none before it, with matches after it, showed "Nothing matched"
+    // over every one of them (BEAM Bl092: 78 matches, all after the window).
+    // P-E's "nothing is dated that early" covers it only when the window ends
+    // before the store's first dated day, which one unrelated early row
+    // blocks. Its best `FACTS_FROM_BEFORE_SIZE` from after the window are
+    // shown under a label that says plainly none is from the time asked
+    // (`fromBefore.after`); never results, never in `matched`. Not an open
+    // start or end ("until", "before", "as of", "after", "since" ask for the
+    // state then), an anchor, a soft word or a clock.
+    if (
+      byScore.length === 0 &&
+      matched === 0 &&
+      time !== null &&
+      time.anchor === null &&
+      time.soft !== true &&
+      time.clock === null &&
+      window.from !== OPEN_START &&
+      window.to !== OPEN_END &&
+      !/^since\b/i.test(time.cue)
+    ) {
+      const later = [...beyond.values()]
+        .filter((c) => {
+          const weakBar = told(c.id) ? topAll : topAllLived;
+          if (weakBar > 0 && c.score < FACTS_WEAK_FRACTION * weakBar) return false;
+          return afterWindow(rows.get(c.id) as RecallRow, window, zone);
+        })
+        .sort(order);
+      if (later.length > 0) {
+        beforeOf = later.length;
+        after = true;
+        take(later, FACTS_FROM_BEFORE_SIZE, 0);
+        // Shown whole, as TW1's picks are (not an open end's additions).
+        for (const c of picks) tw1.add(c);
+      }
+    }
     for (const c of picks) {
       const r = rows.get(c.id) as RecallRow;
       const faded = r.type === "memory" && safe(() => hasFaded(store.physicsOf(c.id), day), false);
@@ -1789,7 +1834,7 @@ export function factsRecall(ctx: FactsContext, question: string, opts: { page?: 
     page,
     pages,
     memories,
-    ...(before.length === 0 ? {} : { fromBefore: { items: before, of: beforeOf, ...(early === null ? {} : { early }) } }),
+    ...(before.length === 0 ? {} : { fromBefore: { items: before, of: beforeOf, ...(early === null ? {} : { early }), ...(after ? { after: true as const } : {}) } }),
     tail,
     ...(alsoDue === undefined ? {} : { alsoDue }),
     faded: fadedMatched,
@@ -2420,9 +2465,11 @@ function beforeLines(r: FactsResult, today: string, excerpt: number, withEdge = 
   const of = Math.max(b.length, r.fromBefore?.of ?? 0);
   const early = r.fromBefore?.early;
   const out = [
-    early === undefined
-      ? `outside the window, from before it (the best ${String(b.length)} of ${String(of)}; not in the time asked):`
-      : `nothing is dated that early (the first dated is ${shortDate(early, today)}); the best ${String(b.length)} of ${String(of)} outside the window:`,
+    early !== undefined
+      ? `nothing is dated that early (the first dated is ${shortDate(early, today)}); the best ${String(b.length)} of ${String(of)} outside the window:`
+      : r.fromBefore?.after === true
+        ? `nothing from the time asked; from after it instead (the best ${String(b.length)} of ${String(of)}; not in the time asked):`
+        : `outside the window, from before it (the best ${String(b.length)} of ${String(of)}; not in the time asked):`,
   ];
   // What the open end added past TW1's picks is shown at 300 (HR2, after LC1).
   for (const m of b) out.push(...itemLines(m, "-", today, m.edge === true ? Math.min(excerpt, RECALL_EXCERPT_CHARS) : excerpt, undefined, null));
