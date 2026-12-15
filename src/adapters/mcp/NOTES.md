@@ -2762,7 +2762,7 @@ parentheses as a core (`(calm, strong)`), a number (`moved 0.8`, `(0.8)`, `8/10`
 nuance (`moved — the gift (strong)`, level only: a core there is the nuance's). `fixFeeling#readLevel` reads the words
 before the feeling (`deeply moved` → moved, strong; `strong relief` → relief, strong) only when what is left is a
 word this can place, and never takes apart a phrase on the wheel. The level rides on `FeelingInput.level` to
-`checkFeelings`, which sets the strength around the word's capped default (`levelStrength`: strong at least 0.65, so
-every word's "strong" passes the fast lane; mild and faint never do). A number always wins over a level. Bytes:
+`checkFeelings`, which sets the strength around the word's capped default (`levelStrength`: strong at least 0.7, so
+every word's "strong" passes the fast lane and recall's affect flag; mild and faint never pass either). A number always wins over a level. Bytes:
 claude.ai's list fell 11 B (30,831) because session_end's entry feelings there point at remember's; Claude Code's and
 Desktop's lists grew 202 B (both feelings fields and feelingsNow); the Stop ask grew 67 characters (pin 970).

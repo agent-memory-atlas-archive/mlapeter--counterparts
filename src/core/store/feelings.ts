@@ -138,11 +138,12 @@ export function readLevelWord(text: string): FeelingLevel | undefined {
 /**
  * A level's strength, around the word's default as the store writes it
  * (`defaultStrength`: the word's intensity, capped at 0.55). Faint and mild
- * sit below it; strong at least `LEVEL_STRONG_MIN` (0.65 — past the core's
- * fast lane, 0.6, for every word), overwhelming at least 0.9. `moved`
- * (0.5): faint 0.2, mild 0.35, strong 0.7, overwhelming 0.9. CAL.
+ * sit below it; strong at least `LEVEL_STRONG_MIN` (0.7 — past the core's
+ * fast lane, 0.6, and recall's affect flag, 0.7, for every word),
+ * overwhelming at least 0.9. `moved` (0.5): faint 0.2, mild 0.35, strong
+ * 0.7, overwhelming 0.9. CAL.
  */
-export const LEVEL_STRONG_MIN = 0.65;
+export const LEVEL_STRONG_MIN = 0.7;
 export const LEVEL_OVERWHELMING_MIN = 0.9;
 export function levelStrength(level: FeelingLevel, core: string, emotion: string, otherWord?: string | null): number {
   const d = defaultStrength(core, emotion, otherWord);

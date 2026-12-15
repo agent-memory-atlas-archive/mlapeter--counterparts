@@ -132,7 +132,7 @@ import {
   writeUpStanding,
 } from "../sessions.js";
 import type { WriteUpAnswer, WriteUpClaim, WriteUpProgress } from "../sessions.js";
-import { readMemoriesList } from "./server-args.js";
+import { LEVEL_HINT, allAtDefault, readMemoriesList } from "./server-args.js";
 import { DATED_WRITE_UP_RULE } from "../../core/date-hint.js";
 import { LEVEL_ASK_CLAUSE } from "../../core/store/feelings.js";
 import type { HeldSession } from "../../core/remember/index.js";
@@ -682,6 +682,8 @@ function finish(
     deposited: deposits.deposited,
     refused: entries - deposits.deposited,
     outcomes: deposits.outcomes,
+    // MW1: once for the part, when every feeling stored in it was left at its ordinary strength.
+    ...(allAtDefault(deposits.outcomes) ? { levelHint: LEVEL_HINT } : {}),
     // A granted runner writes up and nothing else (`server.ts`, `write-up-runner`):
     // `remember` is refused to it, so it isn't told to.
     ...(threw === 0 ? {} : { notLanded: threw, notLandedDetail: `${String(threw)} of these memories did not land, and this part is closed.${st.granted ? " This run can't save them." : " Save each of them with remember."}` }),

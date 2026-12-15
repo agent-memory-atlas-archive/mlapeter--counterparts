@@ -24,6 +24,7 @@ import {
   stemTerm,
 } from "../../core/store/index.js";
 import type { AboutMark, FeelingInput, FeelingLevel, MemoryStatus, SaidBy, TraitInput } from "../../core/store/index.js";
+import { FEELING_LEVELS } from "../../core/store/index.js";
 import type { Kind } from "../../core/types.js";
 import type { DeliberateResult } from "./deliberate.js";
 import type { QuestionEmbedder } from "./server-options.js";
@@ -1366,6 +1367,12 @@ export function atOrdinary(f: Pick<FeelingInput, "strength" | "level">): boolean
   return f.strength === undefined && f.level === undefined;
 }
 
+/** MW1: some entry stored feelings, and every entry that did left them all at their ordinary strength. */
+export function allAtDefault(outcomes: readonly Record<string, unknown>[]): boolean {
+  const felt = outcomes.map((o) => o["feelings"] as { stored?: unknown; atDefault?: unknown } | undefined).filter((f) => f !== undefined && typeof f.stored === "number" && f.stored > 0);
+  return felt.length > 0 && felt.every((f) => f?.atDefault === true);
+}
+
 /** A FEELING LABEL before a colon that names no one ("Note: happy", "Feeling: proud"): dropped, the feeling read. */
 const FEELING_LABELS: ReadonlySet<string> = new Set(["note", "feeling", "feelings", "emotion", "emotions", "mood", "felt"]);
 
@@ -1398,6 +1405,7 @@ function readMarks(inside: string): FeelingMarks | null {
   if (whole.length === 0) return null;
   const level = readLevelWord(whole);
   if (level !== undefined) return { level };
+  if (STRENGTH_NUMBER.test(whole) && strengthOf(whole) !== null) return { strength: strengthOf(whole) as number };
   const out: FeelingMarks = {};
   for (const raw of whole.split(/\s*[,;/]\s*|\s+/u)) {
     const t = raw.trim().toLowerCase();
@@ -1502,8 +1510,10 @@ export function parseFeelingStrings(s: string): Record<string, unknown>[] {
   if (took.word !== rest) {
     const word = took.word.trim().replace(/[,.;!]+$/u, "").trim();
     if (word.length > 0 && !FEELING_BREAK.test(word)) return [marked(by, word, took.marks, took.rest)];
-    // A level last, after what carried it: `moved — the gift (strong)`. A core there is the nuance's.
-    if (took.rest.trim().length === 0 && took.marks.core === undefined && /\(([^()]*)\)\s*$/u.test(rest)) {
+    // A level last, after what carried it: `moved — the gift (strong)`. Only a level word as asked for
+    // (faint, mild, ordinary, strong, overwhelming): "(high)", a core or a number there is the nuance's.
+    const last = /\(\s*([A-Za-z]+)\s*\)\s*$/u.exec(rest);
+    if (took.rest.trim().length === 0 && last !== null && (FEELING_LEVELS as readonly string[]).includes((last[1] as string).toLowerCase())) {
       trailing = took.marks;
       rest = took.word.trim();
     }

@@ -8,4 +8,6 @@
   so. When a feeling is recorded later on a memory (how it feels now, a reflection's, a dream's), that latest
   recording alone sets its weight and "strongly felt", so an apology or new information can bring an old
   memory's weight down; a settle over a felt memory asks how it sits now whenever it carries any weight.
-  Existing memories are not re-weighed, and no store-format change.
+  Nothing is rewritten and the store format is unchanged, but a memory that already has a feeling recorded
+  later is read by that feeling from now on: on the author's store that lowers the weight of 16 memories
+  (5 of them already core, which stays) and takes "strongly felt" from 10 others.

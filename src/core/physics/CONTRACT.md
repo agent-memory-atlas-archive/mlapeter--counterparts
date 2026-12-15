@@ -691,6 +691,7 @@ simulation and the reasons.)*
 
 ```
 I(m)        = max( emotional(m), max strength of the feelings recorded on m )   # his or mine
+            = the latest later recording's peak, alone, once one exists      # MW1, 2026-12-15
 salArm(m)   = clamp01( sal(m) + EMO_LIFT × I(m) )          EMO_LIFT  = 0.15   # TUNABLE
             capped at FELT_HEIGHT_CAP = 0.49 when sal(m) < THETA_SEM   # 2026-10-10; TUNABLE
 base(m)     = max( ω_sal(k) × salArm(m), ω_rep(k) × rep(m) ) + cons(m)       # §5.2, arm lifted
@@ -721,6 +722,13 @@ S(v)        = S_FEELING + |v| × (S_FEELING_NEGATIVE − S_FEELING)   for v < 0
   merge, which carries each original's feelings at their own moments, is not weighed by its
   newest original's; review of #420). Nothing is rewritten; recall by feeling reads every
   one; the fast lane's lived peak (`feeling_peak_lived`) is still the strongest felt at the time.
+  **Since 2026-12-15 (MW1a) that latest later recording stands ALONE** (`feelingLater`, read
+  beside the row): the numeric `emotional`, which nothing can lower, no longer holds the
+  intensity up once a feeling was recorded later, and the fast lane's "strongly felt"
+  (`stronglyFelt`, the recognition door's too) reads the same latest recording while the door
+  to later feelings is open. With the door closed, and for the lived peak, the rule above
+  stands. A level said in words sets a feeling's strength around its word's default
+  (`store/feelings.ts#levelStrength`; strong at least 0.7, so it clears both bars).
 - **Slope follows the same number.** "How long a memory lasts follows the strongest
   feeling on it." It changes decay on EXISTING stores — every row with an `emotional`
   score or a recorded feeling. *(It was modest, ×1.45 at I = 0.9, under `EMO_SLOPE`; since

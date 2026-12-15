@@ -31,6 +31,7 @@ import {
   isKind,
   normalizeMemoryFields,
   LEVEL_HINT,
+  allAtDefault,
   noneEndedEcho,
   noneEndsOf,
   readNoneWords,
@@ -254,12 +255,6 @@ export async function sessionEndTool(server: McpServer, args: Record<string, unk
   );
   server["noteWrite"]("session_end", answer, notes, outcomes);
   return answer;
-}
-
-/** MW1: some entry stored feelings, and every entry that did left them all at their ordinary strength. */
-function allAtDefault(outcomes: readonly Record<string, unknown>[]): boolean {
-  const felt = outcomes.map((o) => o["feelings"] as { stored?: unknown; atDefault?: unknown } | undefined).filter((f) => f !== undefined && typeof f.stored === "number" && f.stored > 0);
-  return felt.length > 0 && felt.every((f) => f?.atDefault === true);
 }
 
 /** One flat count per refusal code (`refused.<code>`), for the log line: its values are scalars only. */
