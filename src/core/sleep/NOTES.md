@@ -999,8 +999,8 @@ the full walk (`turnDownDue` lists live rows only).
   `protected`), but the decay pass ranked it and the dashboard's below-reach count included
   it. It is now outside reach altogether (`operational.ts#reachExempt`, role `page`) and the
   prune skips it by name (`types.ts#isSelfPageRow`), so a page whose flag were lost is still
-  kept. Its archived versions keep the ordinary retention (90 lived days, owner ruling
-  2026-09-18), which #372 does not change; `test/strength.test.ts` reads one back 30+ lived
+  kept. Its archived versions kept the ordinary retention (90 lived days, owner ruling
+  2026-09-18) until 2026-12-15, when the owner exempted them (`store/NOTES.md` §3); `test/strength.test.ts` reads one back 30+ lived
   days after the revision.
 
 ## 2026-10-10 — "strongly felt" by the word's own measure (Group 1c, review 08 C3)

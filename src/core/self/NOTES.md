@@ -477,9 +477,13 @@ role but entity, belief and current-state, so the page is skipped by that index
 build rather than mis-filed in it. Proved by a test that runs seven cycles and a
 prune over a store holding a page with two versions.
 
-**What is NOT special-cased, on purpose.** Old page versions take the ordinary
-90-day retention (owner ruling 1): `pruneSupersededVersions` deletes by
-`version_day` alone and there is no exemption to make one for. The page's bytes
+**Old page versions are kept, at any age** (owner, 2026-12-15: "yes keep all of
+those", reversing ruling 1 of 2026-09-18, which had them take the ordinary 90-day
+retention): `pruneSupersededVersions` exempts the page's row in its SQL and counts
+them as `kept`. Proved through the night's versions phase in
+`test/self-page.test.ts`. Versions pruned before that (roughly 12-17 to the 0.4.9
+install) have copies in `~/random/self-page/versions/`; restoring them is a
+follow-up only if the owner asks. **What is NOT special-cased, on purpose.** The page's bytes
 ARE weighed by the standing self-schema counter, like the identity core's — it is
 `kind: self` prose that accumulates on the self, which is precisely what that
 valve watches, and `PAGE_MAX_BYTES` bounds it at a fraction of the trip point.

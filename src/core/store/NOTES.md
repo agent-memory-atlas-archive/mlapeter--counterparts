@@ -55,6 +55,18 @@ Two resolvabilities, deliberately distinct and separately tested:
 H defaults to **90 lived days** and is a constructor option (module-map ruling 2:
 tunable, not an owner ruling).
 
+**The self page keeps every version (owner, 2026-12-15: "yes keep all of those").**
+This reverses ruling 1 of 2026-09-18 for the page only. The exemption is in the
+prune's SQL, keyed on the page row (`type = 'schema' AND kind = 'self' AND
+json_extract(meta, '$.role') = 'page'`, the role spelled here because store/
+imports nothing from self/), so it holds on every store, hosted included, with no
+format change. `pruned` counts only what went; `kept` counts the page versions the
+cutoff would have taken. Nothing else deletes versions by age: the owner-removal
+seam (`owner-op-seam.ts`) blanks a removed row's versions, which is the owner's
+delete, not retention. Page versions pruned before this shipped (roughly 12-17 to
+the 0.4.9 install) exist as copies in `~/random/self-page/versions/`; restoring
+them into the store is a possible follow-up, only if the owner asks.
+
 ## 4. `putMany` is atomic by default; per-item isolation is opt-in
 
 §16 G6 wants per-item persistence isolation; the transactional box wants
