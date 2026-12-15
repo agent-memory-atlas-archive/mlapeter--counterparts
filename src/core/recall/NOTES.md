@@ -2411,5 +2411,10 @@ The prompt hook and footnote ranking are untouched (no time window is read there
   yes/no/true/false words); anything else is left out and the score still counts. Absent = unknown, so every
   older row, and every `events.rolled` day summarized before it (its lane stats have no `lineEnough`), reads
   unknown; `mergeRatings` and `lineEnoughOf` tolerate the old shape.
+- The schema says `boolean`; the yes/no/true/false words are only a fallback for hosts that send strings (the
+  server doesn't enforce the schema). A host that validates client-side never sends them.
+- Fill rate is the risk (review 12-15): the ask lives only in the item description, so raters may answer it
+  rarely and mostly when it's an easy yes. Read `probe-oq4`'s unknown share after ~3 days; under ~30% answered,
+  3-5 words in both per-turn ask clauses is the fix (a per-turn cost: Mike's call).
 - `probe-oq4`: a `line y/n/?` column on each lane row, and a `line alone enough, <lane>:` line with yes and no
   by score 0–3, for lanes with any answer.
