@@ -1477,16 +1477,22 @@ before EM1 deploys.
   moved-in account holds the four guidance notes. A new hosted export opened locally has 7 (the
   local four aren't added). Counts are read from rows, so a new account says "7 starter notes" wherever a count shows;
   MV1's 428 = 417 + 11 is a local store's move-in and doesn't change.
-- **`prompt` and `answer` are sent once on this host** (`mcp/server.ts#resultOnce`, cut at the end of `call`). What
-  claude.ai, ChatGPT and Gemini hand the model was never read here, so the text, the copy every host shows, keeps the
-  field. **Not verified live**: the coordinator's cold-chat check is whether a claude.ai night still runs and a recall
-  still answers. The wake's prose is in both copies too, so the walks don't settle which copy is read. Only a call
-  whose own connection names its client gets the cut. "claude-code" keeps both (`hosts.ts#STRUCTURED_ONLY_CLIENTS`;
-  the claude.ai scheduled routine connected as "claude-code" 2.1.318 on 11-04). So does a connection the door
-  doesn't know, one with no id, or one with no name. `clientName` (whoever initialized last) is never used for it.
-  There's no `outputSchema`, so tools/list didn't move (30,842 B).
-- **The first meeting is offered on one day here** (`onboarding.ts#HOSTED_MEET_OFFER_DAYS`, passed by a claude.ai
-  lifecycle). Accounts already offered once don't get ONB1's second offer. The `meet` script read on a later day
+- **O14 ships OFF: `prompt` and `answer` are still sent twice.** The mechanism is built (`mcp/server.ts#resultOnce`,
+  cut at the end of `call`): the field goes in the text alone, and `structuredContent` names it in `inText`. But it
+  applies only to a client on `hosts.ts#TEXT_READING_CLIENTS`, which ships EMPTY.
+  - **What fills the list:** a probe. A tool whose text and `structuredContent` carry different words, asked about in a
+    real chat on claude.ai, ChatGPT and Gemini (the 11-02 widget-probe server is the template). A host whose model
+    quotes the text's words gets its exact `clientInfo.name` added.
+  - **Never on it:** Claude Code, which reads `structuredContent` alone (the 09-29 finding). The claude.ai scheduled
+    routine connects as "claude-code" (2.1.318, 11-04 call log), so it never belongs on the list either.
+  - **Ignored even for a listed name:** a call whose own connection doesn't name the client (unknown to the door, no
+    id) keeps both copies. `clientName`, whoever initialized last, is never used for this.
+  - **Bytes:** there's no `outputSchema`, so tools/list didn't move (30,842 B).
+- **The first meeting is offered on one day on every claude.ai surface** (`onboarding.ts#HOSTED_MEET_OFFER_DAYS`,
+  passed by a claude.ai lifecycle: hosted and the local claude.ai door, `serve-http.ts`). O11's opening line keys on the
+  same host. Claude Code and Desktop are unchanged. Accounts already offered once don't get ONB1's second offer. The `meet` script read on a later day
   still has ONB1's repeat wording ("you offered this earlier…"), but only when someone asks for it.
-- Tests: `hosted/test/dir3b-hosted.test.ts` (through /mcp), `test/dir3b-local-unchanged.test.ts`. The hosted test
-  helper `tool` reads a sent-once field from the text (`test/sent-once-fixture.ts` does the same for the bun tests).
+- Tests: `hosted/test/dir3b-hosted.test.ts` covers, through /mcp, nothing cut with the list empty, and a client added
+  to the list getting the cut. `test/dir3b-local-unchanged.test.ts` covers Claude Code and Desktop. When a field was
+  sent once, the hosted test helper `tool` reads it from the text. The local tests still read `structuredContent`
+  directly, so a cut on a local door would fail them.

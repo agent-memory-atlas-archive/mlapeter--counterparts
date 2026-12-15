@@ -99,7 +99,7 @@ import { homedir } from "node:os";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsStructuredOnly, runsNoNightChain, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsText, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -5738,25 +5738,23 @@ export class McpServer {
    * ONE FIELD SENT ONCE ON CLAUDE.AI (DIR3b, 2026-12-15, the directory policy
    * pass's O14 / 5.B): the night's `prompt` (dream and reflect launch) and a
    * question's `answer` are long, and `result` puts the whole payload in both
-   * the text and `structuredContent`. Served as claude.ai (`placeHost`), the
-   * field rides in the text alone, and `structuredContent` says where it went
-   * (`inText`). What claude.ai and ChatGPT hand the model was never read here,
-   * so the text, which every host shows, keeps it (the brief's default). A
-   * client known to read `structuredContent` alone (`readsStructuredOnly`:
-   * Claude Code, the 09-29 finding; the claude.ai scheduled routine connects
-   * as "claude-code" too, seen in the call log 11-04) gets both, as every
-   * local host does, and so does any call whose connection names no client.
+   * the text and `structuredContent`. Served as claude.ai (`placeHost`) to a
+   * client SHOWN to hand the model the text (`hosts.ts#TEXT_READING_CLIENTS`,
+   * empty until a probe fills it), the field rides in the text alone, and
+   * `structuredContent` says where it went (`inText`). Every other client,
+   * Claude Code included, gets both, as every local host does.
+   *
+   * ONLY A CALL WHOSE OWN CONNECTION NAMES ITS CLIENT (the door's `client`): a
+   * connection the door doesn't know, one with no id, or no name keeps both.
+   * `clientName` (whoever initialized last) is never trusted for this.
    *
    * MARKED HERE, CUT LAST (`sendOnce`, at the end of `call`): a result is
    * rebuilt from its `structuredContent` on the way out (the unbound note, the
    * Desktop extras, the net), and a field already cut would be lost from both.
    */
   private resultOnce(payload: Record<string, unknown>, field: string): ToolResult {
-    // ONLY A CALL WHOSE OWN CONNECTION NAMES ITS CLIENT (the door's `client`): a connection the door doesn't
-    // know (after a deploy), one with no id, or no name at all keeps both copies. A duplicate costs bytes; a wrong
-    // cut costs a Claude Code night its steps. `clientName` (whoever initialized last) is never trusted for this.
     const client = this.callClient;
-    if (this.placeHost === CLAUDE_AI_HOST && typeof client === "string" && client.length > 0 && !this.callUnknownConnection && !readsStructuredOnly(client)) this.onceField = field;
+    if (this.placeHost === CLAUDE_AI_HOST && typeof client === "string" && !this.callUnknownConnection && readsText(client)) this.onceField = field;
     return this.result(payload, false);
   }
 

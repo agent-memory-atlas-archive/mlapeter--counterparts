@@ -197,25 +197,32 @@ export function hostOfClient(clientName: unknown): string | null {
  */
 export const NO_NIGHT_CHAIN_CLIENTS: ReadonlySet<string> = new Set(["Gemini"]);
 
-/**
- * MCP CLIENTS THAT HAND THE MODEL `structuredContent` AND DROP THE TEXT (the
- * 09-29 finding, `mcp/NOTES.md`: Claude Code 2.1.284's own result conversion).
- * A field sent once on claude.ai (`server.ts#resultOnce`, DIR3b) stays in both
- * copies for these. The exact `clientInfo.name`.
- */
-export const STRUCTURED_ONLY_CLIENTS: ReadonlySet<string> = new Set(["claude-code"]);
-
-/** Does this client read `structuredContent` alone (`STRUCTURED_ONLY_CLIENTS`)? */
-export function readsStructuredOnly(clientName: string | null | undefined): boolean {
-  return typeof clientName === "string" && STRUCTURED_ONLY_CLIENTS.has(clientName);
-}
-
 /** The store meta key set once at the first `initialize` from such a client (GW1): it survives a deploy. */
 export const NO_NIGHT_CHAIN_SEEN_KEY = "adapter.hosts.noNightChainSeen";
 
 /** Is this the name of a client whose chat must not be told to run the night (`NO_NIGHT_CHAIN_CLIENTS`)? */
 export function runsNoNightChain(clientName: string | null | undefined): boolean {
   return typeof clientName === "string" && NO_NIGHT_CHAIN_CLIENTS.has(clientName);
+}
+
+/**
+ * MCP CLIENTS SHOWN TO HAND THE MODEL A RESULT'S TEXT (DIR3b, 2026-12-15, the
+ * directory policy pass's O14 / 5.B). For these alone, on claude.ai, a long
+ * field (launch `prompt`, a question's `answer`) is sent once, in the text,
+ * and `structuredContent` says where it went (`server.ts#resultOnce`). EMPTY
+ * ON PURPOSE: nothing is cut until a probe shows the host reads the text. The
+ * probe: a tool whose text and `structuredContent` carry DIFFERENT words, asked
+ * about in a real chat on claude.ai, ChatGPT and Gemini (the 11-02 widget-probe
+ * server is the template). A host whose model quotes the text's words gets its
+ * exact `clientInfo.name` added here. Claude Code reads `structuredContent`
+ * alone (the 09-29 finding, `mcp/NOTES.md`), so it never belongs here.
+ * Mutable only so a test can add a name and take it out again.
+ */
+export const TEXT_READING_CLIENTS: Set<string> = new Set();
+
+/** Is this client shown to read the text copy (`TEXT_READING_CLIENTS`)? */
+export function readsText(clientName: string | null | undefined): boolean {
+  return typeof clientName === "string" && TEXT_READING_CLIENTS.has(clientName);
 }
 
 /**

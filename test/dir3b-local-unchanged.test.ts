@@ -1,14 +1,15 @@
 /**
- * DIR3b (2026-12-15) changed the claude.ai / hosted surface only. Every local
- * host's results stay byte for byte what they were:
+ * DIR3b (2026-12-15) changed the claude.ai surfaces only (hosted and the local
+ * claude.ai door). Claude Code's and Desktop's results stay byte for byte what
+ * they were:
  *
  *   - the night's launch prompt opens with "You are the same mind that lived
  *     it — not an assistant doing a task." (O11 softened claude.ai's alone);
  *   - launch's `prompt` (dream and reflect) and a question's `answer` ride in
  *     BOTH the text and `structuredContent`, the two copies one payload (O14
- *     sends them once on claude.ai alone), on Claude Code and Desktop;
+ *     ships off, and never cuts for these hosts);
  *   - a local plant is all eleven starters (O10 is hosted's new accounts);
- *     ONB1's second offer stays local (`onboarding.test.ts`).
+ *     ONB1's second offer stays (`onboarding.test.ts`).
  *
  * Hermetic: a fresh temp store per test, removed after; a stub spawner.
  */

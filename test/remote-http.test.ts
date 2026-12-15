@@ -32,7 +32,6 @@ import { INTERNAL_ERROR_WORDS, LOOPBACK, MAX_BATCH, REFUSED_ERROR, handleMcpPost
 import type { CallRecord, McpTarget, RunningHttp } from "../src/adapters/remote/http.js";
 import { openCallLog, summarizeCalls, summarizeChats } from "../src/adapters/remote/call-log.js";
 import { livePathRefusal, liveStoreRefusal, readLaunch } from "../src/adapters/remote/bin/serve-http.js";
-import { wholePayload } from "./sent-once-fixture.js";
 
 const CANARY = "Canary for this trial: the person's imaginary lighthouse is called Quillmere Saffron.";
 
@@ -95,7 +94,7 @@ function result(body: Record<string, unknown>): Record<string, unknown> {
 async function tool(url: string, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const out = await rpc(url, "tools/call", { name, arguments: args });
   expect(out.status).toBe(200);
-  return wholePayload(result(out.body) as { content: { text: string }[]; structuredContent: Record<string, unknown> });
+  return result(out.body)["structuredContent"] as Record<string, unknown>;
 }
 
 const INIT = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-ai", version: "0.1.0" } };
@@ -476,7 +475,7 @@ describe("the call log", () => {
     const init = await rpc(http.url, "initialize", INIT);
     const conn = { "mcp-session-id": String(init.headers.get("mcp-session-id")) };
     const call = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> =>
-      wholePayload(result((await rpc(http.url, "tools/call", { name, arguments: args }, conn)).body) as { content: { text: string }[]; structuredContent: Record<string, unknown> });
+      result((await rpc(http.url, "tools/call", { name, arguments: args }, conn)).body)["structuredContent"] as Record<string, unknown>;
     // A chat that asks before it wakes: no session named, before any wake.
     await call("status", {});
     const a = String((await call("wake", {}))["session"]);
@@ -520,7 +519,7 @@ describe("the call log", () => {
     const init = await rpc(http.url, "initialize", INIT);
     const conn = { "mcp-session-id": String(init.headers.get("mcp-session-id")) };
     const call = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> =>
-      wholePayload(result((await rpc(http.url, "tools/call", { name, arguments: args }, conn)).body) as { content: { text: string }[]; structuredContent: Record<string, unknown> });
+      result((await rpc(http.url, "tools/call", { name, arguments: args }, conn)).body)["structuredContent"] as Record<string, unknown>;
     const a = String((await call("wake", {}))["session"]);
     // A second chat that never woke: the server files these under `a`, and says so.
     expect((await call("chapter", { text: "We talked about the shed roof and the gutters." }))["session"]).toBe(a);

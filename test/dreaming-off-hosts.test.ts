@@ -44,7 +44,6 @@ import { NIGHT_CHILD_ENV, NIGHT_RUN_ENV } from "../src/adapters/spawn.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { serveHttp } from "../src/adapters/remote/http.js";
 import { Counterpart } from "../src/core/counterpart.js";
-import { wholePayload } from "./sent-once-fixture.js";
 
 let root: string;
 const closers: (() => unknown)[] = [];
@@ -97,7 +96,7 @@ async function overHttp(s: McpServer): Promise<Call> {
   return async (name, args) => {
     const body = await rpc("tools/call", { name, arguments: args });
     const r = body["result"] as { isError?: boolean; content: { text: string }[]; structuredContent: Record<string, unknown> };
-    return { isError: r.isError === true, text: r.content[0]?.text ?? "", out: wholePayload(r) };
+    return { isError: r.isError === true, text: r.content[0]?.text ?? "", out: r.structuredContent };
   };
 }
 

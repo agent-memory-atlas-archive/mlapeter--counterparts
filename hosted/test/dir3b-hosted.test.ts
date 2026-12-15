@@ -7,9 +7,11 @@
  *     none of the four that guide behaviour, and the store counts seven;
  *   - O11: claude.ai's night launch opens with "You lived these memories.",
  *     not "the same mind … not an assistant doing a task";
- *   - O14: the launch's `prompt` (dream and reflect) and a question's `answer`
- *     come once, in the text; `structuredContent` names where (`inText`). A
- *     Claude Code client (it reads `structuredContent` alone) gets both;
+ *   - O14 ships OFF: with `TEXT_READING_CLIENTS` empty (it fills only after a
+ *     probe), every client gets the launch's `prompt` and a question's `answer`
+ *     in both copies. A client a test adds to the list gets them once, in the
+ *     text, `structuredContent` naming where (`inText`); Claude Code, an
+ *     unknown connection and one with none keep both whatever the list says;
  *   - ONB1 rolled back: day 1 offers the first meeting, day 2 offers nothing.
  *
  * Hermetic: a temp root per test, removed after; a stub spawner (no worker
@@ -20,6 +22,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
+import { TEXT_READING_CLIENTS } from "../../src/adapters/hosts.js";
 import { MEET_LINE_OPEN } from "../../src/core/onboarding.js";
 import { GUIDANCE_TITLES, toldSet } from "../../src/core/told.js";
 import { createHostedServer } from "../src/server.js";
@@ -101,6 +104,16 @@ async function nextDay(r: Rig): Promise<void> {
   });
 }
 
+/** Runs `fn` with `client` on the list of clients shown to read the text (empty as shipped), and takes it off after. */
+async function listed<T>(client: string, fn: () => Promise<T>): Promise<T> {
+  TEXT_READING_CLIENTS.add(client);
+  try {
+    return await fn();
+  } finally {
+    TEXT_READING_CLIENTS.delete(client);
+  }
+}
+
 describe("DIR3b on hosted, through /mcp", () => {
   test("O10: a new account's store has the seven factual starter notes, none of the four that guide behaviour; the store counts seven", async () => {
     const r = await rig();
@@ -120,7 +133,8 @@ describe("DIR3b on hosted, through /mcp", () => {
     assert.equal(status["live"], 7);
   });
 
-  test("O11 + O14: claude.ai's launch says 'You lived these memories.', its prompt and a question's answer come once, in the text", async () => {
+  test("O11 + O14 off: claude.ai's launch says 'You lived these memories.'; with the list empty, prompt and answer are in both copies", async () => {
+    assert.equal(TEXT_READING_CLIENTS.size, 0);
     const r = await rig();
     const conn = await initialize(r, "claude-ai");
     const session = String((await raw(r, "wake", {}, conn)).structured["session"]);
@@ -128,29 +142,46 @@ describe("DIR3b on hosted, through /mcp", () => {
 
     const launch = await raw(r, "dream", { phase: "launch", session }, conn);
     assert.equal(launch.isError, false, launch.texts.join("\n"));
-    const prompt = String(textPayload(launch)["prompt"]);
+    const prompt = String(launch.structured["prompt"]);
     assert.match(prompt, /You are asleep: .* since you last slept\. You lived these memories\. This run has/);
     assert.doesNotMatch(prompt, /not an assistant doing a task|the same mind that lived it/);
-    assert.equal(launch.structured["prompt"], undefined);
-    assert.equal(launch.structured["inText"], "prompt");
-    assert.equal(typeof launch.structured["how"], "string");
-    assert.equal(launch.structured["session"], session);
+    assert.equal(launch.structured["inText"], undefined);
+    assert.equal(prompt, textPayload(launch)["prompt"]);
 
     const reflect = await raw(r, "reflect", { phase: "launch", session }, conn);
-    assert.equal(reflect.structured["prompt"], undefined);
-    assert.equal(reflect.structured["inText"], "prompt");
-    assert.match(String(textPayload(reflect)["prompt"]), /reflection launch/);
+    assert.equal(reflect.structured["inText"], undefined);
+    assert.equal(reflect.structured["prompt"], textPayload(reflect)["prompt"]);
 
     const asked = await raw(r, "recall", { session, question: "where are the seed trays?", mode: "facts" }, conn);
-    assert.equal(asked.isError, false);
-    assert.equal(asked.structured["answer"], undefined);
-    assert.equal(asked.structured["inText"], "answer");
-    assert.match(String(textPayload(asked)["answer"]), /seed trays/);
-    // The rest of the payload is in both, as before.
-    assert.deepEqual(asked.structured["ids"], textPayload(asked)["ids"]);
+    assert.equal(asked.structured["inText"], undefined);
+    assert.match(String(asked.structured["answer"]), /seed trays/);
+    assert.equal(asked.structured["answer"], textPayload(asked)["answer"]);
   });
 
-  test("O14: Claude Code connected to the same account (it reads structuredContent alone) still gets prompt and answer in both copies", async () => {
+  test("O14 mechanism: a client on the list gets prompt (dream, reflect) and answer once, in the text, with inText", async () => {
+    const r = await rig();
+    const conn = await initialize(r, "claude-ai");
+    await listed("claude-ai", async () => {
+      const session = String((await raw(r, "wake", {}, conn)).structured["session"]);
+      await raw(r, "remember", { session, text: "Wren keeps the seed trays on the porch until the frost is past." }, conn);
+      const launch = await raw(r, "dream", { phase: "launch", session }, conn);
+      assert.equal(launch.structured["prompt"], undefined);
+      assert.equal(launch.structured["inText"], "prompt");
+      assert.match(String(textPayload(launch)["prompt"]), /You lived these memories\./);
+      assert.equal(typeof launch.structured["how"], "string");
+      const reflect = await raw(r, "reflect", { phase: "launch", session }, conn);
+      assert.equal(reflect.structured["prompt"], undefined);
+      assert.equal(reflect.structured["inText"], "prompt");
+      assert.match(String(textPayload(reflect)["prompt"]), /reflection launch/);
+      const asked = await raw(r, "recall", { session, question: "where are the seed trays?", mode: "facts" }, conn);
+      assert.equal(asked.structured["answer"], undefined);
+      assert.equal(asked.structured["inText"], "answer");
+      assert.match(String(textPayload(asked)["answer"]), /seed trays/);
+      assert.deepEqual(asked.structured["ids"], textPayload(asked)["ids"]);
+    });
+  });
+
+  test("O14: Claude Code connected to the same account (it reads structuredContent alone) gets prompt and answer in both copies", async () => {
     const r = await rig();
     const conn = await initialize(r, "claude-code");
     const session = String((await raw(r, "wake", {}, conn)).structured["session"]);
@@ -164,35 +195,39 @@ describe("DIR3b on hosted, through /mcp", () => {
     assert.match(String(asked.structured["answer"]), /rain barrel/);
   });
 
-  test("O14: two connections on one account (claude.ai initialized last): the Claude Code connection's call keeps both copies, claude.ai's is sent once", async () => {
+  test("O14 mechanism: two connections on one account (claude.ai listed, initialized last): the Claude Code connection's call keeps both copies, claude.ai's is sent once", async () => {
     const r = await rig();
-    const code = await initialize(r, "claude-code");
-    const web = await initialize(r, "claude-ai");
-    assert.ok(code["mcp-session-id"] !== undefined && web["mcp-session-id"] !== undefined && code["mcp-session-id"] !== web["mcp-session-id"]);
-    const session = String((await raw(r, "wake", {}, code)).structured["session"]);
-    await raw(r, "remember", { session, text: "The rain barrel overflows toward the shed after a storm." }, code);
-    const q = { session, question: "where does the rain barrel overflow?", mode: "facts" };
-    const fromCode = await raw(r, "recall", q, code);
-    assert.equal(fromCode.structured["inText"], undefined);
-    assert.match(String(fromCode.structured["answer"]), /rain barrel/);
-    const fromWeb = await raw(r, "recall", q, web);
-    assert.equal(fromWeb.structured["inText"], "answer");
-    assert.equal(fromWeb.structured["answer"], undefined);
+    await listed("claude-ai", async () => {
+      const code = await initialize(r, "claude-code");
+      const web = await initialize(r, "claude-ai");
+      assert.ok(code["mcp-session-id"] !== undefined && web["mcp-session-id"] !== undefined && code["mcp-session-id"] !== web["mcp-session-id"]);
+      const session = String((await raw(r, "wake", {}, code)).structured["session"]);
+      await raw(r, "remember", { session, text: "The rain barrel overflows toward the shed after a storm." }, code);
+      const q = { session, question: "where does the rain barrel overflow?", mode: "facts" };
+      const fromCode = await raw(r, "recall", q, code);
+      assert.equal(fromCode.structured["inText"], undefined);
+      assert.match(String(fromCode.structured["answer"]), /rain barrel/);
+      const fromWeb = await raw(r, "recall", q, web);
+      assert.equal(fromWeb.structured["inText"], "answer");
+      assert.equal(fromWeb.structured["answer"], undefined);
+    });
   });
 
-  test("O14: a call on a connection the door doesn't know, or with none, keeps both copies, whoever initialized last", async () => {
+  test("O14 mechanism: a call on a connection the door doesn't know, or with none, keeps both copies, though the last to initialize is listed", async () => {
     const r = await rig();
-    const web = await initialize(r, "claude-ai");
-    const session = String((await raw(r, "wake", {}, web)).structured["session"]);
-    await raw(r, "remember", { session, text: "Wren wants the bean trellis taller this year." }, web);
-    const q = { session, question: "what does Wren want taller?", mode: "facts" };
-    const asked: Record<string, string>[] = [{ "mcp-session-id": "not-a-connection-the-door-knows" }, {}];
-    for (const headers of asked) {
-      const x = await raw(r, "recall", q, headers);
-      assert.equal(x.structured["inText"], undefined, JSON.stringify(headers));
-      assert.equal(x.structured["answer"], textPayload(x)["answer"]);
-      assert.match(String(x.structured["answer"]), /trellis/);
-    }
+    await listed("claude-ai", async () => {
+      const web = await initialize(r, "claude-ai");
+      const session = String((await raw(r, "wake", {}, web)).structured["session"]);
+      await raw(r, "remember", { session, text: "Wren wants the bean trellis taller this year." }, web);
+      const q = { session, question: "what does Wren want taller?", mode: "facts" };
+      const asked: Record<string, string>[] = [{ "mcp-session-id": "not-a-connection-the-door-knows" }, {}];
+      for (const headers of asked) {
+        const x = await raw(r, "recall", q, headers);
+        assert.equal(x.structured["inText"], undefined, JSON.stringify(headers));
+        assert.equal(x.structured["answer"], textPayload(x)["answer"]);
+        assert.match(String(x.structured["answer"]), /trellis/);
+      }
+    });
   });
 
   test("ONB1 rolled back: day 1's wake offers the first meeting; Later; day 2's wake offers nothing unasked", async () => {

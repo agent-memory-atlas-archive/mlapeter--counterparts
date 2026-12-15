@@ -29,7 +29,6 @@ import type { SpawnPlan } from "../src/adapters/spawn.js";
 import { serveHttp } from "../src/adapters/remote/http.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import type { PutInput } from "../src/core/store/index.js";
-import { wholePayload } from "./sent-once-fixture.js";
 
 const SESSION = "sess_night_ol1b";
 const LONG_JOURNAL = `I dreamed the greenhouse door kept swinging open in the wind, and every time I latched it the seedlings had moved one bench closer to the cold glass. ${"The latch clicked and the trays slid again. ".repeat(40)}By the end I was carrying the tomato starts in my arms.`;
@@ -112,7 +111,7 @@ async function recall(url: string, args: Record<string, unknown>): Promise<Recor
   expect(res.status).toBe(200);
   const body = (await res.json()) as { result: { structuredContent: Record<string, unknown>; isError?: boolean } };
   expect(body.result.isError).not.toBe(true);
-  return wholePayload(body.result);
+  return body.result.structuredContent;
 }
 
 describe("last dream, whole, through the door", () => {
