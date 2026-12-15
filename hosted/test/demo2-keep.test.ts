@@ -4,7 +4,8 @@
  * goes to the app's own sign-up page (`/login?r=demo&keep=1`), and finishes by the
  * emailed link or the typed code.
  *
- *   - A new address: the account's own store has the memories the panel listed, backed up, `signup_source = demo`; no chat text anywhere in the account or
+ *   - A new address: the account's own store has the memories the panel listed (a deleted
+ *     one not), found by its recall, backed up, `signup_source = demo`; no chat text anywhere in the account or
  *     left in the demo's file; the demo person, its kind and its store are gone.
  *   - An address that has an account (Mike 12-15, (a)): signed in to it, nothing moves,
  *     the demo stays, and the account page says so.
@@ -202,10 +203,18 @@ describe("Keep this one (DEMO D2)", () => {
     assert.equal(panel.length, 2);
     const bandoneon = panel.find((k) => /bandoneon/.test(k.text))!.id;
     const flats = panel.find((k) => /flats/.test(k.text))!.id;
+    // Then deleted (the engine wants it recalled first): it leaves the panel, and doesn't move.
+    r.model.push(() => ({ tool: { name: "recall", input: { question: "moving flats", mode: "facts" } } }), () => ({ tool: { name: "delete_memory", input: { id: flats } } }), () => ({ text: "Done, forgotten." }));
+    assert.deepEqual(((await b.say("Forget the move, please.")).body["kept"] as { id: string }[]).map((k) => k.id), [bandoneon]);
     const accounts = r.app.accounts;
     const demoId = accounts.peopleOfKind("demo")[0]!.personId;
     const demoStore = accounts.person(demoId)!.storeId!;
 
+    // Keep, then back to talk before any link is sent: the keep is called off, not held.
+    assert.equal((await b.demo("/demo/keep", {})).status, 200);
+    r.model.push(() => ({ text: "Still here." }));
+    assert.equal((await b.say("Actually, one more thing first.")).status, 200);
+    assert.equal((await b.demo("/demo/state")).body["keeping"], false);
     const { link } = await keepAndAsk(r, b, "keeper@example.com");
     // While the keep is pending, no turn and no new conversation (nothing writes the store as it moves).
     const refused = await b.say("One more thing.");
@@ -228,7 +237,15 @@ describe("Keep this one (DEMO D2)", () => {
     assert.equal(r.app.backups!.inConfig(storeId), true);
     // The memory the panel listed is in the account's own store; the deleted one isn't.
     assert.deepEqual(await memoryIn(r.app, storeId, bandoneon), { body: "They are learning to play the bandoneon.", live: true });
-    assert.deepEqual(await memoryIn(r.app, storeId, flats), { body: "They are moving flats in March.", live: true });
+    assert.equal(await memoryIn(r.app, storeId, flats), null, "the deleted one stayed behind");
+    // Found by the account's own recall, not only there as a row.
+    const found = await r.app.tenants.withTenant(storeId, {}, (t, server) =>
+      t.serial(async () => {
+        const woke = (await server.call("wake", { night: true })) as { structuredContent?: { session?: string } };
+        return JSON.stringify(await server.call("recall", { session: woke.structuredContent!.session!, question: "bandoneon", mode: "facts" }));
+      }),
+    );
+    assert.ok(found.includes(bandoneon), "recall finds it");
     // The account page says what happened.
     const page = await (await b.go("/account?from=demo-moved")).text();
     assert.ok(page.includes(DEMO_KEEP_WORDS.moved.replace(/'/g, "&#39;")), "the line on the account page");

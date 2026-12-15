@@ -1199,7 +1199,7 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
 - **"Keep this one" moves memories, never chat text (DEMO D2).** `POST /demo/keep` (refused while a turn answers, as
   erase is) sends the browser to the app's own `/login?r=demo&keep=1`: no new way in. A link that page sends from the
   keeping browser is tied to the visitor by the link's id (`LinkRequest.linkId`, `LinkUse.linkId`), so the link and
-  the code both finish it, and the sign-up carries `signup_source = demo`. No turn runs while a keep is pending. At
+  the code both finish it, and the sign-up carries `signup_source = demo`. No turn runs while a link for it lives. At
   the press, after the sign-up's backup hook, a NEW account gets the panel's memories that are still live, written as
   rows into its own store (backed up as any account's); then the visitor is erased as "Erase this now" erases them
   (chat text, demo store, person and kind rows). An address that already has an account is signed in to it and

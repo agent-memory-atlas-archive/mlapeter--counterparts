@@ -1547,9 +1547,12 @@ before EM1 deploys.
   the email cap, the per-address limits, the code box, Send again and the same-browser auto press all come as they
   are, and the page reads the same for every address (no account oracle). The demo only marks the visitor
   (`keeping`) and ties the sent link to them (`keep_links`, in `demo.sqlite`, by the login link's row id).
-- **Pending keep freezes the visitor.** Turns and new conversations are refused while a keep is pending (30 minutes
-  from the press of Keep, then as long as a link sent for it lives), so no turn can be writing the store when it
-  moves. A busy visitor at the press is therefore one being erased; the move waits two seconds, then reads it gone.
+- **A sent link freezes the visitor.** Once the sign-up page has sent a link for a keep (within 30 minutes of
+  Keep), turns and new conversations are refused for as long as that link lives, so no turn can be writing the store
+  when it moves. A turn before any link is sent calls the keep off instead, so nobody is held for nothing. A busy
+  visitor at the press is therefore one being erased; the move waits two seconds, then reads it gone.
+- **The move checks itself.** Every row must be in the account's store before the demo is erased; if one is
+  missing the page says "didn't come across" and the demo stays (no retry: the address now has an account).
 - **Rows, not the file.** The move writes each still-live panel memory as a new row (`putMany`, same id, `isolate`)
   into the account's store: its words, title, dates, salience and the writer's marks; not its session, meta or
   feelings. Copying the store file would carry what else a demo store holds (its sessions, recall's traces). The

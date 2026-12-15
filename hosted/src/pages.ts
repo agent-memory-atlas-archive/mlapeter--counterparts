@@ -1021,6 +1021,15 @@ ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtm
     }
   };
 
+  /** DEMO D2: the demo visitor this browser is keeping, or null; never a throw on the sign-in page's way. */
+  const keepOf = (req: IncomingMessage): string | null => {
+    try {
+      return opts.keep?.pending(req) ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   /** Signed in by a link's press or a code: the sign-up's hooks, one session for this browser, and on to `next`. */
   const signIn = async (req: IncomingMessage, res: ServerResponse, used: { personId: string; created: boolean; linkId?: string }, next: string): Promise<void> => {
     if (used.created) {
@@ -1130,7 +1139,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
     if (p === "/login" && req.method === "GET") {
       const browser = browserOf(req, res);
       // DEMO D2: a demo's "Keep this one" gets the form even here, so someone signed in to another account can keep it.
-      const keeping = url.searchParams.get("keep") === "1" && opts.keep?.pending(req) != null;
+      const keeping = url.searchParams.get("keep") === "1" && keepOf(req) !== null;
       const signedIn = personOf(req);
       if (signedIn !== null && !keeping) {
         redirect(res, await landing(signedIn, safeNext(url.searchParams.get("next"))));
@@ -1203,13 +1212,19 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       // with the ask. Since WARM2 it applies whatever the spots say (sign-up never closes).
       const busy = opts.accounts.emailCap().reached;
       // DEMO D2: this browser's demo visitor pressed "Keep this one": a sign-up from here is the demo's, whatever the URL said.
-      const keepFor = opts.keep?.pending(req) ?? null;
+      const keepFor = keepOf(req);
       const asked0 = cleanAttribution({ r: form.get("r"), ref: form.get("ref"), land: form.get("land") });
       const from: Attribution = keepFor === null ? asked0 : { ...asked0, source: "demo" };
       const asked = opts.accounts.requestLink({ email: form.get("email"), inviteCode: form.get("invite"), timeZone: form.get("tz"), browser: browser!, attribution: from });
       // Tied to the demo for as long as the link lives; the press finishes it (`signIn`). Every sent link, member or
       // not: the page reads the same either way.
-      if (keepFor !== null && asked.send) opts.keep?.bind(keepFor, asked.linkId, now() + LINK_MS);
+      if (keepFor !== null && asked.send) {
+        try {
+          opts.keep?.bind(keepFor, asked.linkId, now() + LINK_MS);
+        } catch {
+          /* the sign-up goes on; its press finds no keep, and the demo stays */
+        }
+      }
       if (!asked.send && asked.reason === "bad-email") {
         // Said back with what was typed (escaped, and only to the browser that typed it), so a typo is fixed, not retyped.
         loginForm(res, browser!, next, 400, "That doesn't look like an email address — check it and try again.", from, (form.get("email") ?? "").slice(0, 320), signUpHeading(req, from), inviteField(form.get("invite") !== null, next));

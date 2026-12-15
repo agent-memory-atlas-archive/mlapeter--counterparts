@@ -50,9 +50,9 @@
  *
  * KEEP THIS ONE (DEMO D2, Mike 12-15: "Keep" is in v0; an address that has an account signs in and the demo's
  * memories stay behind). No new way in: `POST /demo/keep` only marks the visitor as keeping (refused, like erase,
- * while a turn answers) and sends the browser to the app's sign-up page, `/login?r=demo&keep=1`. While a keep is
- * pending (`DEMO_KEEP_ASK_MS`, and then as long as a link sent for it lives) the visitor's turns and new
- * conversations are refused, so nothing writes their store when it moves. A link the sign-up page sends from that
+ * while a turn answers) and sends the browser to the app's sign-up page, `/login?r=demo&keep=1`. Once that page has
+ * sent a link for it (within `DEMO_KEEP_ASK_MS`), and for as long as the link lives, the visitor's turns and new
+ * conversations are refused, so nothing writes their store when it moves; a turn before then calls the keep off. A link the sign-up page sends from that
  * browser is tied to the visitor (`keep_links`, by the link's id, so the emailed link and the typed code both finish
  * it, in any browser). At the press, `finishKeep`:
  *   - a NEW account (`created`): the memories the panel lists that are still live in the demo store are copied into
@@ -184,6 +184,7 @@ export const DEMO_WORDS = {
   tooLong: "That's longer than the demo takes. Try something shorter.",
   noVisitor: "There's no demo conversation here yet. Say something first.",
   keeping: "You're keeping this one: finish signing up from the email we sent, and your counterpart's memories come with you.",
+  keepAsked: "Keeping this one: sign up on the next page, and your counterpart's memories come with you.",
 } as const;
 
 /** How long a "Keep this one" waits for the sign-up page to send a link; then as long as that link lives. */
@@ -931,7 +932,7 @@ export class Demo {
       hold = null;
     };
     if (this.busy.has(v.person_id)) return release(), this.json(req, res, 429, { error: "busy", reply: DEMO_WORDS.busy });
-    if (this.keepingNow(v.person_id)) return release(), this.json(req, res, 409, { error: "keeping", reply: DEMO_WORDS.keeping });
+    if (this.keepFrozen(v.person_id)) return release(), this.json(req, res, 409, { error: "keeping", reply: DEMO_WORDS.keeping });
     if (v.day_messages >= this.caps.messagesPerDay) return release(), this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.limitVisitor, left: this.left(v) });
     if (!this.ipMessages.take(ip)) return release(), this.json(req, res, 429, { error: "limit-address", reply: DEMO_WORDS.limitAddress });
     this.busy.add(v.person_id);
@@ -1003,7 +1004,7 @@ export class Demo {
     const v = this.visitorOf(req);
     if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
     if (this.busy.has(v.person_id)) return this.json(req, res, 429, { error: "busy", reply: DEMO_WORDS.busy });
-    if (this.keepingNow(v.person_id)) return this.json(req, res, 409, { error: "keeping", reply: DEMO_WORDS.keeping });
+    if (this.keepFrozen(v.person_id)) return this.json(req, res, 409, { error: "keeping", reply: DEMO_WORDS.keeping });
     if (v.day_news >= this.caps.newPerDay) return this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.newLimit, left: this.left(v) });
     this.busy.add(v.person_id);
     try {
@@ -1087,6 +1088,18 @@ export class Demo {
     return this.db.get<{ n: number }>("SELECT 1 AS n FROM keeping WHERE person_id = ? AND until > ?", personId, this.now()) !== undefined;
   }
 
+  /**
+   * Is this visitor held still for a keep? Only once a link is out for it: then nothing may write the store before the
+   * press moves it. A keep with no link sent yet (they pressed Keep and came back to talk) is called off here instead,
+   * so a visitor is never held for nothing.
+   */
+  private keepFrozen(personId: string): boolean {
+    if (!this.keepingNow(personId)) return false;
+    if (this.db.get<{ n: number }>("SELECT 1 AS n FROM keep_links WHERE person_id = ? AND until > ?", personId, this.now()) !== undefined) return true;
+    this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
+    return false;
+  }
+
   /** `POST /demo/keep`: refused while a turn answers (as erase is); else marked, and where to sign up. Works resting or off too. */
   private keep(req: IncomingMessage, res: ServerResponse): void {
     const v = this.visitorOf(req);
@@ -1094,7 +1107,7 @@ export class Demo {
     if (this.busy.has(v.person_id)) return this.json(req, res, 409, { error: "busy", reply: DEMO_WORDS.busy });
     this.db.run("INSERT INTO keeping (person_id, until) VALUES (?, ?) ON CONFLICT (person_id) DO UPDATE SET until = max(until, excluded.until)", v.person_id, this.now() + DEMO_KEEP_ASK_MS);
     this.count("keep-asked");
-    this.json(req, res, 200, { keeping: true, url: `${this.deps.publicOrigin}/login?r=demo&keep=1`, reply: DEMO_WORDS.keeping });
+    this.json(req, res, 200, { keeping: true, url: `${this.deps.publicOrigin}/login?r=demo&keep=1`, reply: DEMO_WORDS.keepAsked });
   }
 
   /** The visitor this request's demo cookie names, when they pressed "Keep this one" and it is still pending; else null. */
@@ -1140,7 +1153,15 @@ export class Demo {
     try {
       const rows = await this.keptRows(v);
       if (rows.length > 0) {
-        await this.deps.tenants.withTenant(to, {}, (t, server) => t.serial(async () => void server.counterpart.store.putMany(rows, { isolate: true })));
+        await this.deps.tenants.withTenant(to, {}, (t, server) =>
+          t.serial(async () => {
+            const store = server.counterpart.store;
+            store.putMany(rows, { isolate: true });
+            // Every one landed (a row already there from a try cut short counts), or the demo is left as it was.
+            const missing = rows.filter((r) => store.row(r.id!) === undefined).length;
+            if (missing > 0) throw new Error(`demo keep: ${String(missing)} of ${String(rows.length)} memories did not land`);
+          }),
+        );
       }
       await this.eraseHeld(demoId);
     } catch (err) {
