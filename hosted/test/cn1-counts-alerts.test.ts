@@ -460,7 +460,7 @@ CREATE TABLE audit (at INTEGER NOT NULL, person_id TEXT, store_id TEXT, action T
     }
     const a = new Accounts({ path });
     try {
-      assert.deepEqual(a.useLink({ token: "cpl_old_member_token_0123456789", browser: "browser-1" }), { ok: true, personId: "p1", created: false });
+      assert.deepEqual(a.useLink({ token: "cpl_old_member_token_0123456789", browser: "browser-1" }), { ok: true, personId: "p1", created: false, linkId: "l1" });
       const made = a.useLink({ token: "cpl_old_signup_token_0123456789", browser: "browser-2" });
       assert.ok(made.ok && made.created);
       if (made.ok) {

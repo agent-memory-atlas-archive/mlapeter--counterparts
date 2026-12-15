@@ -336,11 +336,11 @@ export interface Person {
 }
 
 export type LinkRequest =
-  | { readonly send: true; readonly to: string; readonly token: string; readonly code: string; readonly signUp: boolean }
+  | { readonly send: true; readonly to: string; readonly token: string; readonly code: string; readonly signUp: boolean; readonly linkId: string }
   | { readonly send: false; readonly reason: "bad-email" | "suspended" | "busy" };
 
 export type LinkUse =
-  | { readonly ok: true; readonly personId: string; readonly created: boolean }
+  | { readonly ok: true; readonly personId: string; readonly created: boolean; readonly linkId: string }
   | { readonly ok: false; readonly reason: "unknown" | "used" | "expired" | "suspended" };
 
 /** The columns `finishLink` reads from a login link's row. */
@@ -1116,7 +1116,9 @@ export class Accounts {
       );
     });
     if (refused !== null) return { send: false, reason: refused };
-    return { send: true, to: email, token, code, signUp: identity === undefined };
+    // `linkId` (DEMO D2): the row's own id, which the press and the code both answer with (`LinkUse`), so a caller can
+    // tie something to this one ask (the demo's "Keep this one") whichever way it is finished.
+    return { send: true, to: email, token, code, signUp: identity === undefined, linkId: rowId };
   }
 
   /**
@@ -1230,7 +1232,7 @@ export class Accounts {
         if (ident === undefined || !this.canSignIn(ident.person_id)) return { ok: false, reason: "suspended" };
         this.audit(ident.person_id, null, "login.link", null);
         noteOther(ident.person_id);
-        return { ok: true, personId: ident.person_id, created: false };
+        return { ok: true, personId: ident.person_id, created: false, linkId: row.id };
       }
       // An address that signed up through another link meanwhile: sign in as that person.
       const existing = this.db.get<{ person_id: string }>("SELECT person_id FROM identities WHERE kind = 'email' AND value = ?", row.email);
@@ -1238,7 +1240,7 @@ export class Accounts {
         if (!this.canSignIn(existing.person_id)) return { ok: false, reason: "suspended" };
         this.audit(existing.person_id, null, "login.link", null);
         noteOther(existing.person_id);
-        return { ok: true, personId: existing.person_id, created: false };
+        return { ok: true, personId: existing.person_id, created: false, linkId: row.id };
       }
       let inviteId: string | null = null;
       if (row.invite_id !== null) {
@@ -1264,7 +1266,7 @@ export class Accounts {
       this.db.run("INSERT INTO stores (id, person_id, created_at, state) VALUES (?, ?, ?, 'active')", storeId, personId, at);
       this.audit(personId, storeId, "signup", inviteId ?? "spot");
       noteOther(personId);
-      return { ok: true, personId, created: true };
+      return { ok: true, personId, created: true, linkId: row.id };
     });
   }
 

@@ -12,7 +12,7 @@
  * Mike's hosted store is new and separate: nothing here reads a local store.
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
-import type { Server } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
 import { dirname, isAbsolute, join } from "node:path";
 
 import { exportStore as exportCoreStore } from "../../src/adapters/cli/export.js";
@@ -540,6 +540,8 @@ export function createApp(opts: AppOptions): App {
   const pluginFor = pluginAllowlist(opts.hooksPluginOnly, (personId) => accounts.person(personId)?.email ?? null);
   // DIR3: whether the account page offers this person the plugin's download: the same locks as `hooksPluginZip`.
   const pluginOffered = (personId: string): boolean => opts.hooksDoor === true && opts.hooksPluginDownload === true && cloudPluginPresent() && pluginFor(personId);
+  // DEMO D2: the demo is made after the pages (it needs the delete path); the pages reach it through this.
+  let demoRef: Demo | null = null;
   const pages = accountPages({
     accounts,
     mailer: opts.mailer,
@@ -560,6 +562,16 @@ export function createApp(opts: AppOptions): App {
     // EM1: the welcome, once, after the sign-up's first sign-in. The send is not awaited; DIR3's one local read
     // first (`pages.ts#signIn`: is the pending sign-in a claude.ai connect?) is, so the page waits on that read only.
     ...(onboard === null ? {} : { onWelcome: (personId: string, how: { readonly claudeAiConnect: boolean }) => void onboard.welcome(personId, how) }),
+    // DEMO D2: "Keep this one" (`demo.ts#finishKeep`), only with the demo on this server.
+    ...(opts.demo === undefined
+      ? {}
+      : {
+          keep: {
+            pending: (req: IncomingMessage) => demoRef?.keepPending(req) ?? null,
+            bind: (demoPersonId: string, linkId: string, until: number) => demoRef?.bindKeep(demoPersonId, linkId, until),
+            finish: (linkId: string, personId: string, created: boolean) => (demoRef === null ? Promise.resolve(null) : demoRef.finishKeep(linkId, personId, created)),
+          },
+        }),
     exportStore,
     exportReadable,
     ...(opts.moveIn === true
@@ -1142,6 +1154,7 @@ export function createApp(opts: AppOptions): App {
           },
           opts.demo,
         );
+  demoRef = demo;
   const server = createHostedServer({
     tenants,
     publicOrigin,
