@@ -8,6 +8,8 @@
  *                                         people and spots left; `set` takes effect at once, no restart. Sign-up never closes
  *                                         (WARM2): N only drives the 80/95/100% alerts and the public count.
  *                                         EC1: `emails M`, the sign-in emails an hour; never set: 100)
+ *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo [on | off | cap <dollars>]   (DEMO D1: the /try/ demo's switch and
+ *                                         daily cap, default $5; shows today's spend and counts; at once, no restart)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts quota <email> <MB|default>   (one store's size limit; default 100 MB)
  *   node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts unsubscribe <email>   (EM2: a "please stop" reply honoured: that address gets no
  *                                         welcome or day-two email, now or after a delete and sign-up again)
@@ -71,6 +73,9 @@
  *   HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY  comma-separated emails (any case) or person ids: the download for those
  *                      accounts only, set alone or beside the one above (the list wins). Either does NOTHING
  *                      without HOSTED_HOOKS_DOOR=1 (a warning says so). Everyone else: no button, the form a 404
+ *   DEMO_ANTHROPIC_API_KEY  the /try/ demo's own Anthropic key (DEMO D1; never printed). Unset: the demo is off
+ *   HOSTED_DEMO        "off": the demo off, beside `main.ts demo off`
+ *   HOSTED_DEMO_ORIGINS  comma-separated browser origins the demo answers; unset: https://counterparts.ai
  *   NEW_BUCKET         <R2_ENDPOINT's host>/<R2_BUCKET>: this volume has lived (a person or a store) and the
  *                      bucket has no control key ON PURPOSE (a move to a new bucket, or turning backups on after
  *                      BACKUPS=off). Without it such a start is refused (R7). One deploy, then unset
@@ -87,7 +92,7 @@ import { openDb } from "../../src/core/store/db.js";
 import { openEmbedder } from "../../src/adapters/claude-code/embed-client.js";
 import { isEntryPoint } from "../../src/adapters/mcp/bin/serve.js";
 import { livePathRefusal } from "../../src/adapters/remote/bin/serve-http.js";
-import { Accounts, MAX_EMAILS_PER_HOUR, MAX_SPOTS, PUBLIC_SPOTS_WINDOW, REVIEWER_DEFAULT_DAYS, normalizeEmail, publicSpots } from "./accounts.js";
+import { Accounts, DEMO_MAX_CAP_CENTS, MAX_EMAILS_PER_HOUR, MAX_SPOTS, PUBLIC_SPOTS_WINDOW, REVIEWER_DEFAULT_DAYS, normalizeEmail, publicSpots } from "./accounts.js";
 import { OidcStore } from "./oauth-adapter.js";
 import { controlVolume, createApp, foreignControlRefusal, restoreControl } from "./app.js";
 import type { AppBackupOptions, AppOptions, ControlVolume, HooksLogEvent } from "./app.js";
@@ -96,7 +101,10 @@ import { errorLine } from "./server.js";
 import type { HostedCallRecord } from "./server.js";
 import { Backups, CONTROL_DATABASES, CONTROL_KEY_ID, LitestreamSidecar, litestreamRunner, replicaPrefix, SERVER_DATABASES_META, serverDatabasePaths, serverPathInside, TENANT_DATABASES_BASE, tenantDatabasePaths, tenantDatabasePrefix, tombstoneObject } from "./backup.js";
 import type { KeylessReason, LitestreamRun, UploadsEvent } from "./backup.js";
+import { DEMO_SITE_ORIGIN, DEMO_SWITCH_SHARE } from "./demo.js";
+import type { DemoOptions } from "./demo.js";
 import { funnelCommand } from "./funnel.js";
+import { AnthropicModel } from "./model.js";
 import { mailCommand } from "./mail.js";
 import { signupsCommand } from "./signups.js";
 import { STORE_ID, Tenants, storeTag } from "./tenants.js";
@@ -108,6 +116,33 @@ import { KEK_ENV, KeyStore, generateRecoveryKey, recoveryOpenerFromText, recover
 import { SERVING_EVERY_MS, SERVING_MARK, migrateKeys, recoverKeys, refuseWhileServing } from "./keyops.js";
 import { memoryMailer, r2ObjectStore, resendMailer } from "./egress.js";
 import type { Mailer } from "./egress.js";
+
+/**
+ * DEMO D1 (2026-12-15): the /try/ demo's options from the environment. Never refuses a start (Mike's guards
+ * loose-first): a bad value turns the demo off or keeps the default, with a warning. The key is read from its OWN
+ * variable and handed to the model as an argument; it is never printed, and nothing else reads it.
+ *
+ *   DEMO_ANTHROPIC_API_KEY   the demo's Anthropic key (Mike's, in its own Console workspace with a monthly limit).
+ *                            Unset or empty: the demo doors answer "off" and no model is ever called
+ *   HOSTED_DEMO              "off": a second off switch beside `main.ts demo off`
+ *   HOSTED_DEMO_ORIGINS      comma-separated browser origins the demo answers (CORS with credentials, and the
+ *                            Origin every POST must carry). Unset: https://counterparts.ai only. A local walk of
+ *                            the site adds its own, e.g. http://localhost:3000
+ */
+export function demoEnv(env: Record<string, string | undefined>): { options: DemoOptions; keySet: boolean; warnings: string[] } {
+  const warnings: string[] = [];
+  const key = (env["DEMO_ANTHROPIC_API_KEY"] ?? "").trim();
+  const keySet = key.length > 0;
+  const rawOrigins = (env["HOSTED_DEMO_ORIGINS"] ?? "").split(",").map((o) => o.trim()).filter((o) => o.length > 0);
+  const good = rawOrigins.filter((o) => /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(o));
+  if (good.length !== rawOrigins.length) warnings.push("HOSTED_DEMO_ORIGINS has an entry that isn't an origin (scheme://host[:port], no path); it is left out");
+  const origins = good.length === 0 ? [DEMO_SITE_ORIGIN] : good;
+  return {
+    options: { model: keySet ? new AnthropicModel({ apiKey: key }) : null, origins, ...(env["HOSTED_DEMO"] === "off" ? { off: true } : {}) },
+    keySet,
+    warnings,
+  };
+}
 
 export function readEnv(env: Record<string, string | undefined>, command: string): { ok: true; dataRoot: string; origin: string; port: number; trustProxy: number } | { ok: false; refusal: string } {
   const dataRoot = env["HOSTED_DATA_ROOT"];
@@ -550,6 +585,10 @@ export function eventLine(name: string, store: string, detail?: string): string 
   if (name === "store.imported") return `[hosted] ${name} storeTag=${store}: a local memory moved in (UP1); the audit has its counts\n`;
   // AL1: which alert (`spots-80`, `storage`), never an address.
   if (name === "alert.sent") return `[hosted] ${name} which=${store}: an alert went to HOSTED_ALERT_EMAIL\n`;
+  // DEMO D1: the demo's own, names only (never a visitor, an address or words).
+  if (name === "demo.cap") return `[hosted] ${name}: the /try/ demo reached today's spend cap and rests until 00:00 UTC (main.ts demo)\n`;
+  if (name === "demo.alert.failed") return `[hosted] ${name}: the demo's cap email to HOSTED_ALERT_EMAIL didn't send; the next cap hit tries again\n`;
+  if (name === "demo.erased" || name === "demo.erase.failed") return `[hosted] ${name}\n`;
   if (name === "alert.failed") return `[hosted] ${name} which=${store}: an alert to HOSTED_ALERT_EMAIL didn't send; the next check (ten minutes) tries again\n`;
   // `storeTag=` is `storeTag` (SHA-256, the restore CLI's tag); `store=` is server.ts's per-process HMAC tag.
   // AR1: counts and codes only; the second argument is never an id here.
@@ -1094,7 +1133,7 @@ async function main(): Promise<void> {
     process.stdout.write(`${out.text}\n`);
     return;
   }
-  if (command === "invite" || command === "spots" || command === "migrate-keys" || command === "start-over" || command === "reviewer" || command === "quota" || command === "unsubscribe" || command === "import") {
+  if (command === "invite" || command === "spots" || command === "demo" || command === "migrate-keys" || command === "start-over" || command === "reviewer" || command === "quota" || command === "unsubscribe" || command === "import") {
     // None may make a control database on a volume that isn't the bucket's
     // (prepareVolume); `invite` needs the backups named or BACKUPS=off said
     // (the #653 review, L6), so it can never skip that check by accident.
@@ -1167,6 +1206,33 @@ async function main(): Promise<void> {
     process.stdout.write(
       `spots: ${String(s.total)} (accounts in all)\npeople: ${String(s.people)} (accounts that exist now)\nleft: ${String(s.left)} (sign-up stays open at 0: the spots only count and alert); /spots shows ${String(shown.left)} left of a public window of ${String(shown.total)} (windows of ${String(PUBLIC_SPOTS_WINDOW)})\n` +
         `emails: ${String(cap.perHour)} an hour (${String(cap.thisHour)} this hour${cap.reached ? ": reached, new addresses wait for the next hour" : ""})\n`,
+    );
+    return;
+  }
+  if (command === "demo") {
+    // DEMO D1 (2026-12-15): the /try/ demo's switch and daily cap. `demo` shows them, today's spend and counts;
+    // `demo on`, `demo off`, `demo cap <dollars>` (e.g. 5 or 7.50) change them at the next request, no restart.
+    // Safe beside the running server (one small write). HOSTED_DEMO=off, or no DEMO_ANTHROPIC_API_KEY, is off too.
+    const sub = rest[0];
+    const dollars = sub === "cap" && rest.length === 2 && /^\d{1,3}(\.\d{1,2})?$/.test(rest[1] ?? "") ? Math.round(Number(rest[1]) * 100) : null;
+    if (!(rest.length === 0 || (rest.length === 1 && (sub === "on" || sub === "off")) || dollars !== null) || (dollars !== null && dollars > DEMO_MAX_CAP_CENTS)) {
+      process.stderr.write(`[hosted] refused: demo takes nothing (show), \`on\`, \`off\` or \`cap <dollars>\` (0 to ${String(DEMO_MAX_CAP_CENTS / 100)}, cents allowed).\n`);
+      process.exitCode = 1;
+      return;
+    }
+    const accounts = new Accounts({ path: `${read.dataRoot}/control/accounts.sqlite` });
+    if (sub === "on" || sub === "off") accounts.setDemoSwitch({ on: sub === "on" });
+    if (dollars !== null) accounts.setDemoSwitch({ capCents: dollars });
+    const sw = accounts.demoSwitch();
+    const day = new Date().toISOString().slice(0, 10);
+    const spend = accounts.spend.row("demo", day);
+    const counts = accounts.dayCounts.since("demo", day).filter((c) => c.name !== "spent-micros");
+    accounts.close();
+    process.stdout.write(
+      `demo: ${sw.on ? "on" : "off"}${env["HOSTED_DEMO"] === "off" ? " (but HOSTED_DEMO=off on the server keeps it off)" : ""}\n` +
+        `cap: $${(sw.capCents / 100).toFixed(2)} a UTC day (the cheaper model from ${String(Math.round(DEMO_SWITCH_SHARE * 100))}% of it)\n` +
+        `today (${day}): $${(spend.spent / 1e6).toFixed(4)} spent, $${(spend.reserved / 1e6).toFixed(4)} held by calls out, ${String(spend.calls)} model calls\n` +
+        (counts.length === 0 ? "" : `${counts.map((c) => `  ${c.name}: ${String(c.n)}`).join("\n")}\n`),
     );
     return;
   }
@@ -1283,7 +1349,7 @@ async function main(): Promise<void> {
     return;
   }
   if (command !== "serve" && command !== "migrate-keys" && command !== "recover-keys" && command !== "restore") {
-    process.stderr.write(`[hosted] commands: serve, invite, reviewer, spots, quota, signups, funnel, mail, restore, start-over, import, migrate-keys, recover-keys, recovery-keygen, recovery-fingerprint, hold${command === "rewrap" ? " (rewrap is gone since WB1: the KEK is on the volume, and migrate-keys moves the keys from ${KEK_ENV} onto it)" : ""}\n`);
+    process.stderr.write(`[hosted] commands: serve, invite, reviewer, spots, quota, signups, funnel, mail, restore, start-over, import, migrate-keys, recover-keys, recovery-keygen, recovery-fingerprint, hold, demo${command === "rewrap" ? " (rewrap is gone since WB1: the KEK is on the volume, and migrate-keys moves the keys from ${KEK_ENV} onto it)" : ""}\n`);
     process.exitCode = 1;
     return;
   }
@@ -1441,6 +1507,10 @@ async function main(): Promise<void> {
   for (const w of ops.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
   const hooks = hooksEnv(env);
   for (const w of hooks.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
+  // DEMO D1: the /try/ demo; off (its doors say so) without its own key.
+  const demo = demoEnv(env);
+  for (const w of demo.warnings) process.stderr.write(`[hosted] warning: ${w}\n`);
+  process.stderr.write(`[hosted] demo: ${!demo.keySet ? "off (DEMO_ANTHROPIC_API_KEY is not set)" : demo.options.off === true ? "off (HOSTED_DEMO=off)" : "key set; on unless \`demo off\`"}; origins ${(demo.options.origins ?? []).join(", ")}\n`);
   if ("refusal" in allowedOrigins) {
     process.stderr.write(`[hosted] ${allowedOrigins.refusal}\n`);
     process.exitCode = 1;
@@ -1471,6 +1541,8 @@ async function main(): Promise<void> {
     // PLG1 (2026-12-03): the hooks keys and the hooks door, for the Claude plugin. Off unless set to 1.
     // PLG1-Q1 (2026-12-04): the cloud plugin's download with a key inside, for everyone or an allowlist, with the door only.
     ...hooks.options,
+    // DEMO D1 (2026-12-15): the /try/ demo's doors, /demo/*.
+    demo: demo.options,
     // Uploads not landing in R2 while the sidecar runs (G3): every look while stale, and once when they land again.
     onUploads: (e) => process.stderr.write(uploadsLine(e)),
     // Every /mcp message, ids and codes only (CONTRACT §6), and every error that became a 500 or an

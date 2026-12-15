@@ -37,7 +37,9 @@ import { cloudPluginPresent, cloudPluginZip, pluginAllowlist } from "./cloud-plu
 import type { HooksLimitsOptions } from "./hooks-door.js";
 import { Csrf, notFoundRoute } from "./web.js";
 import type { ErrorWhere, HostedCallRecord } from "./server.js";
-import { STORE_ID, Tenants, storeTag, tenantDir } from "./tenants.js";
+import { STORE_ID, Tenants, startDemoStore, startNewStore, storeTag, tenantDir } from "./tenants.js";
+import { Demo } from "./demo.js";
+import type { DemoEvent, DemoOptions } from "./demo.js";
 import { DATABASE_FILE, paths } from "../../src/core/store/paths.js";
 import { Store } from "../../src/core/store/index.js";
 import { vacuumInto } from "../../src/core/store/pre-migration.js";
@@ -138,7 +140,7 @@ export interface AppOptions {
    * wait (when that count changes). UP1's move-in by `storeTag`, with a
    * `detail`: a refusal's word, a failure's `stage=<step> error=<class>`.
    */
-  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent, store: string, detail?: string) => void;
+  readonly onEvent?: (name: `limit.${LimitReason}` | "store.needs-restore" | "backup.ensure.failed" | "backup.key.minted" | `backup.keyless.${KeylessReason}` | "delete.mail.failed" | "mail.welcome.failed" | "mail.nudge.failed" | "removal.overdue" | "sample.seeded" | "sample.seed.failed" | "retention.failed" | "retention.waiting" | "backup.host.set-aside" | "backup.host.outside" | "backup.server.set-aside" | "backup.server.outside" | "backup.refresh.failed" | "store.waiting-empty" | "export.readable" | "export.readable.failed" | "store.imported" | "store.import.refused" | "store.import.failed" | AlertEvent | DemoEvent, store: string, detail?: string) => void;
   /** The clock for accounts (a pending delete's deadline, sessions, links), the pages, the limits and the sweeps. */
   readonly now?: () => number;
   /** How often the server finishes deletes while it runs: erases that were cut short, pending deletes now due, and a chat's deletes whose 24-hour hold has passed (HD1). Ten minutes by default. */
@@ -154,8 +156,13 @@ export interface AppOptions {
   /** How often the upload watch looks (`backup.ts#UPLOADS_EVERY_MS` by default), and how long without a rise is `stale` (`UPLOADS_STALE_MS`). */
   readonly uploadsEveryMs?: number;
   readonly uploadsStaleMs?: number;
-  /** `TenantsOptions.newStore` (JS1): how a new store starts. Absent: `tenants.ts#startNewStore`, claude.ai's. */
+  /** `TenantsOptions.newStore` (JS1): how a new store starts. Absent: `tenants.ts#startNewStore`, claude.ai's. A demo visitor's store always starts as `startDemoStore`. */
   readonly newStore?: TenantsOptions["newStore"];
+  /**
+   * DEMO D1 (2026-12-15): the /try/ demo's doors (`demo.ts`): its model (null with no key: the doors answer "off"),
+   * origins and switches. Absent: no `/demo/*` route at all (the journal, tests of other things).
+   */
+  readonly demo?: DemoOptions;
   /** `TenantsOptions.nights` (JS1): who runs the night on a chat's wake. Absent: the day's first chat (HN1). */
   readonly nights?: TenantsOptions["nights"];
   /** `TenantsOptions.shares` (2026-11-13, an experiment): `off` and no store's night offers a morning share. Absent: on. */
@@ -331,6 +338,8 @@ export interface App {
   checkAlerts(): Promise<void>;
   /** EM1: send every day-two nudge now due, within the hour's cap (the timer does this every tick; tests too). Resolves to how many were sent. Never rejects. */
   sendDueNudges(): Promise<number>;
+  /** DEMO D1: the demo's frame when `AppOptions.demo` is set (its sweep, its state, for tests and the timer); else null. */
+  readonly demo: Demo | null;
   close(): Promise<void>;
 }
 
@@ -636,7 +645,8 @@ export function createApp(opts: AppOptions): App {
     ...(opts.embedder === undefined ? {} : { embedder: opts.embedder }),
     ...(opts.spawner === undefined ? {} : { spawner: opts.spawner }),
     ...(opts.maxOpenStores === undefined ? {} : { maxOpen: opts.maxOpenStores }),
-    ...(opts.newStore === undefined ? {} : { newStore: opts.newStore }),
+    // A demo visitor's store starts with no starter notes (`startDemoStore`); every other as the product says.
+    newStore: (server, storeId) => (accounts.kindOfStore(storeId) === "demo" ? startDemoStore(server) : (opts.newStore ?? startNewStore)(server, storeId)),
     ...(opts.nights === undefined ? {} : { nights: opts.nights }),
     ...(opts.shares === undefined ? {} : { shares: opts.shares }),
     ...(opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: opts.sharesPerWeek }),
@@ -677,6 +687,12 @@ export function createApp(opts: AppOptions): App {
       // (the #653 re-review, N1). Marked after, so a store with no key anywhere
       // gets a new one: it starts over as new.
       if (backups === null || backups.inConfig(storeId)) {
+        accounts.markOpened(storeId);
+        return;
+      }
+      // DEMO D1: a demo visitor's store is never backed up (`accounts.ts#UNBACKED_KINDS`): no key, no place in the
+      // sidecar's configuration. Marked opened as any store is; it is never in `liveStoreIds`, so no restore waits for it.
+      if (accounts.unbackedStore(storeId)) {
         accounts.markOpened(storeId);
         return;
       }
@@ -810,7 +826,8 @@ export function createApp(opts: AppOptions): App {
       const release = await tenants.hold(storeId);
       try {
         await tenants.close(storeId);
-        if (backups !== null) {
+        // A store that was never backed up (a demo visitor's) has nothing in the bucket: no LIST, no tombstone object.
+        if (backups !== null && !accounts.unbackedStore(storeId)) {
           const gone = await backups.removeStore(storeId);
           accounts.audit(personId, storeId, "delete.backups", String(gone));
         }
@@ -1097,12 +1114,38 @@ export function createApp(opts: AppOptions): App {
         })
       : null;
   if (hooks !== null) hooksForget = hooks.forget;
+  // DEMO D1: the /try/ demo's frame, only when the entry point hands in its options.
+  const demo =
+    opts.demo === undefined
+      ? null
+      : new Demo(
+          {
+            dataRoot: opts.dataRoot,
+            publicOrigin,
+            accounts,
+            tenants,
+            deleteAccount,
+            mailer: opts.mailer,
+            ...(opts.alerts?.to === undefined ? {} : { alertTo: opts.alerts.to }),
+            ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
+            ...(opts.now === undefined ? {} : { now: opts.now }),
+            onEvent: (name) => {
+              try {
+                opts.onEvent?.(name, "");
+              } catch {
+                /* a log, not a gate */
+              }
+            },
+            onError: (err) => onError("route", null, err),
+          },
+          opts.demo,
+        );
   const server = createHostedServer({
     tenants,
     publicOrigin,
     authenticate: o.authenticate,
     // THE DASHBOARD (HD2): the local dashboard's page and views, read-only, for the signed-in owner.
-    routes: [...(hooks === null ? [] : [hooks]), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
+    routes: [...(hooks === null ? [] : [hooks]), ...(demo === null ? [] : [demo.route]), countsRoute({ accounts, token: opts.countsToken, ...(opts.now === undefined ? {} : { now: opts.now }) }), unsubscribeRoute({ accounts, tokens: unsubscribeTokens }), o.route, pages.route, dashboardRoute({ pages, accounts, tenants, connections: (personId: string): Promise<ConnectionView[]> => oauth?.connections.list(personId) ?? Promise.resolve([]), onError: (storeId, err) => onError("route", storeId === null ? null : storeTag(storeId), err) }), notFoundRoute],
     limits,
     readiness,
     ...(opts.allowedOrigins === undefined ? {} : { allowedOrigins: opts.allowedOrigins }),
@@ -1265,6 +1308,8 @@ export function createApp(opts: AppOptions): App {
           if (alerts === null) errors.flush();
           // EM1: day-two nudges now due.
           void onboard?.sweep();
+          // DEMO D1: visitors whose last message is 14 days old, erased.
+          void demo?.sweep().catch(() => undefined);
           try {
             o.store.sweepClients();
           } catch {
@@ -1292,6 +1337,7 @@ export function createApp(opts: AppOptions): App {
     endExpiredReviewers,
     checkAlerts: () => alerts?.check() ?? Promise.resolve(),
     sendDueNudges: () => onboard?.sweep() ?? Promise.resolve(0),
+    demo,
     async close(): Promise<void> {
       started = false;
       uploads?.stop();
@@ -1302,6 +1348,7 @@ export function createApp(opts: AppOptions): App {
       uploadsTimer = null;
       await tenants.closeAll();
       await opts.backup?.sidecar?.stop();
+      demo?.close();
       o.close();
       keys?.close();
       errors.flush();
