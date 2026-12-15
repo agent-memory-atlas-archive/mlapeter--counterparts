@@ -1164,6 +1164,14 @@ export class Demo {
       this.db.run("DELETE FROM keep_links WHERE person_id = ?", demoId);
       this.db.run("DELETE FROM keeping WHERE person_id = ?", demoId);
     });
+    if (!created && here && this.db.get<{ account_id: string }>("SELECT account_id FROM keep_later WHERE person_id = ? AND until > ?", demoId, this.now())?.account_id === personId) {
+      // Keep pressed again after a press elsewhere made this very account: the move, as the later sign-in would do it.
+      this.db.run("DELETE FROM keep_later WHERE person_id = ?", demoId);
+      for (let i = 0; i < 20 && this.busy.has(demoId); i++) await new Promise((r) => setTimeout(r, 100));
+      if (this.busy.has(demoId)) return "gone";
+      this.count("keep-later");
+      return this.moveTo(demoId, personId);
+    }
     if (!created) {
       // Mike 12-15 (a): an address that has an account signs in, and the demo's memories stay behind.
       this.count("keep-left");

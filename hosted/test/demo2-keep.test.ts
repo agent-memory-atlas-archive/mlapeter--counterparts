@@ -466,6 +466,32 @@ describe("Keep this one (DEMO D2)", () => {
     assert.deepEqual(demoTables(r.root), { visitors: 0, lines: 0, kept: 0, keeping: 0, keep_links: 0, keep_later: 0 });
   });
 
+  test("Keep pressed again after a press elsewhere made the account: the code in the chatting browser moves them", async () => {
+    const r = await rig();
+    const b = new Browser(r.origin);
+    r.model.push(...keepThen("They paint ceramic tiles.", "Tiles!"));
+    assert.equal((await b.say("I paint ceramic tiles.")).status, 200);
+    const id = ((await b.demo("/demo/state")).body["kept"] as { id: string }[])[0]!.id;
+    const first = await keepAndAsk(r, b, "tiles@example.com");
+    const phone = new Browser(r.origin);
+    assert.equal((await pressLink(phone, first.link)).headers.get("location"), "/account?from=demo-elsewhere");
+    const personId = r.app.accounts.sessionPerson(phone.cookie("cp_session"))!;
+    // Keep again from the chatting browser: the address has an account now, the one this keep made.
+    const again = await keepAndAsk(r, b, "tiles@example.com");
+    const done = await b.form("/login/code", { ...formFields(again.sentPage, "/login/code")!, code: again.code });
+    assert.equal(done.headers.get("location"), "/account?from=demo-moved");
+    assert.equal(r.app.accounts.sessionPerson(b.cookie("cp_session")), personId);
+    const row = await r.app.tenants.withTenant(r.app.accounts.person(personId)!.storeId!, {}, (t, server) =>
+      t.serial(async () => {
+        const m = server.counterpart.store.row(id);
+        return m === undefined ? null : { body: m.body, saidBy: m.said_by, claimed: m.claimed, movedFrom: (JSON.parse(m.meta) as Record<string, unknown>)["movedFrom"] };
+      }),
+    );
+    assert.deepEqual(row, { body: "They paint ceramic tiles.", saidBy: "inferred", claimed: null, movedFrom: "demo" });
+    assert.equal(r.app.accounts.peopleOfKind("demo").length, 0);
+    assert.deepEqual(demoTables(r.root), { visitors: 0, lines: 0, kept: 0, keeping: 0, keep_links: 0, keep_later: 0 });
+  });
+
   test("the demo's erase failing after every row landed: moved, and the sweep finishes the erase", async () => {
     const r = await rig();
     const b = new Browser(r.origin);
