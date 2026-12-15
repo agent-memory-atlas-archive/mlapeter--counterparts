@@ -32,9 +32,11 @@ import { CLAUDE_AI_HOST } from "../src/adapters/hosts.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
 import type { SpawnPlan } from "../src/adapters/spawn.js";
+import { SHOWN_BEFORE_NOTE } from "../src/adapters/mcp/server-words.js";
 import { TITLE_CUT_REASON, titleQuotes } from "../src/core/self/deleted-titles.js";
 
 const SCOPE = "/work/travel";
+const DAY_MS = 86_400_000;
 const CEILING = 12_000;
 const TITLE = "Prefers vrelnox morning flights";
 const VICTIM = "Sam prefers vrelnox morning flights, never the late ones.";
@@ -73,10 +75,11 @@ afterEach(async () => {
 });
 
 /** claude.ai's server as hosted opens it (one per store, every chat through it), or Claude Code's. */
-function server(host: "claude.ai" | "local"): McpServer {
+function server(host: "claude.ai" | "local", clock?: () => number): McpServer {
   const s = openServer({
     dir,
     env: {},
+    ...(clock === undefined ? {} : { now: clock, storeNow: clock }),
     ...(host === "claude.ai" ? { host: CLAUDE_AI_HOST, removal: { erasedBy: "hosted" as const } } : { scope: SCOPE }),
     lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4242 }) },
     manifestVersion: () => null,
@@ -138,7 +141,8 @@ describe("claude.ai: delete_memory reaches the listing", () => {
     const del = await s.call("delete_memory", { session: b, id: a.victim });
     expect(del.isError ?? false).toBe(false);
     const note = String(sc(del)["note"]);
-    expect(note).toContain("Its title is also off one chapter and one chapter summary named after it, so no listing shows it now.");
+    expect(note).toContain("Its title is also off one chapter and one chapter summary named after it.");
+    expect(note).toContain(SHOWN_BEFORE_NOTE);
     expect(note).toContain(`It's also mentioned in one journal chapter (${a.episode}`);
     expect(note).toContain('Say "remove it now" to cut them at once.');
     // Places only: past its own "Deleted: …", the answer never says the memory's words.
@@ -206,7 +210,29 @@ describe("claude.ai: delete_memory reaches the listing", () => {
     await s.call("recall", { session: b, ids: [victim] });
     const del = await s.call("delete_memory", { session: b, id: victim });
     expect(sc(del)["titlesCut"]).toBeUndefined();
+    // The line this chat read named it; the answer says that line is from before, and the next wake's is clean.
+    expect(String(sc(del)["note"])).toContain(SHOWN_BEFORE_NOTE);
     expect(await wakeOf(s)).not.toContain(WORD);
+  });
+
+  test("a chapter written days ago keeps when it was written, through the cut, the undo and a remove-now", async () => {
+    let at = Date.now() - 3 * DAY_MS;
+    const s = server("claude.ai", () => at);
+    const a = await chatA(s);
+    const written = s.counterpart.store.row(a.episode)?.updated_at;
+    expect(typeof written).toBe("number");
+    at = Date.now();
+    const b = String(sc(await s.call("wake", {}))["session"]);
+    await s.call("recall", { session: b, ids: [a.victim] });
+    await s.call("delete_memory", { session: b, id: a.victim });
+    expect(s.counterpart.store.row(a.episode)?.title ?? null).toBeNull();
+    expect(s.counterpart.store.row(a.episode)?.updated_at).toBe(written);
+    await s.call("delete_memory", { session: b, id: a.victim, now: true });
+    expect(s.counterpart.store.readProse(a.episode).body).not.toContain(WORD);
+    expect(s.counterpart.store.row(a.episode)?.updated_at).toBe(written);
+    await s.call("delete_memory", { session: b, id: a.victim, undo: true });
+    expect(s.counterpart.store.row(a.episode)?.title).toBe(TITLE);
+    expect(s.counterpart.store.row(a.episode)?.updated_at).toBe(written);
   });
 
   test("a chapter not named after it keeps its title", async () => {

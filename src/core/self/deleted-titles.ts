@@ -160,5 +160,5 @@ export function titleCutWords(cut: { readonly chapters: number; readonly summari
   if (cut.chapters > 0) parts.push(cut.chapters === 1 ? "one chapter" : `${String(cut.chapters)} chapters`);
   if (cut.summaries > 0) parts.push(cut.summaries === 1 ? "one chapter summary" : `${String(cut.summaries)} chapter summaries`);
   if (parts.length === 0) return null;
-  return `Its title is also off ${parts.join(" and ")} named after it, so no listing shows it now.`;
+  return `Its title is also off ${parts.join(" and ")} named after it.`;
 }

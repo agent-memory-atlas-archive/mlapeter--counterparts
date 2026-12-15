@@ -3774,10 +3774,12 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
 - **The finding (claude.ai, hosted 2bf38aa9, DIR3 step 4).** After `delete_memory` the model said
   "Counterparts still has a listing for the earlier test chat, titled 'Prefers morning flights'".
   Reproduced through claude.ai's doors in a temp store. The listing is the wake's "Where this
-  folder stands" line, with two shapes:
+  folder stands" line, with two shapes. Which one was live is not confirmed: the check's notes
+  show chat A saving two memories and no `chapter` call, which points to the first.
   - Chat A wrote no chapter: the line names the session's newest memory
     (`counterpart.ts#laterHere`). That already skips denied ids, so after the delete's republish
-    the line is clean. The model was quoting the wake it read before the delete.
+    the line is clean. The model was quoting the wake it read before the delete, so every delete's
+    answer now says so (`server-words.ts#SHOWN_BEFORE_NOTE`).
   - Chat A wrote a chapter titled after the memory: the title is stored on the episode (and on its
     summary, `summaries.ts#summaryTitle`). DEL1 never looked at titles, or at the journal's own
     text, and found nothing by words below `MIN_WORD_STORE` (every new store). The title and the
@@ -3788,7 +3790,9 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   is exact or near-exact (normalized), so it works in a store of any size. Episodes and chapter
   summaries only, never another memory. The cut is a `revise` (`TITLE_CUT_REASON`), so undo
   restores the title from the version it kept, unless something retitled the row since. The
-  record (`TITLE_CUTS_KEY`) holds ids only.
+  record (`TITLE_CUTS_KEY`) holds ids only. The cut, its restore and a journal's sentence cut
+  leave `updated_at` alone (`revise`'s `touch: false`), so a chapter written days ago doesn't
+  read as written today.
 - **The journal's text is a DEL1 place now** (`Mentions.chapters`). It is told in the answer, left
   out of the wake's chapter lines (`chaptersBySession`'s `shown`), recall (facts' `read`,
   meaning's `episodeIndex`, by id through `shownBody`) and day's end's journal
@@ -3799,6 +3803,8 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   store's note says "cite it or quote its title".
 - **Recall's "earlier:" lines** skip every version up to the last cut. A cut's version holds the
   words it took. This was DEL1's gap too, for a summary read after its cut.
-- **Left, named:** recall by words still ranks the journal by the hidden words (it shows the row
-  without them). Earlier versions keep the old title and words until they age out, as DEL1's
+- **Left, named:** an untitled chapter's line goes by its first sentence. One that says what the
+  memory said in other words, in a young store, is not found and stays in the line until the
+  writer rewrites it. Recall by words still ranks the journal by the hidden words (it shows the
+  row without them). Earlier versions keep the old title and words until they age out, as DEL1's
   cuts do. The console's `remove --confirm` (no hold) cuts no titles yet.

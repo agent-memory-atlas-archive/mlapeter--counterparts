@@ -310,6 +310,7 @@ import {
   TITLE_ASKED_NOTE,
   chatWordsFor,
   claudeAiInstructions,
+  SHOWN_BEFORE_NOTE,
   deletedNote,
   claudeAiNightLine,
   NO_CHAIN_NIGHT_LINE,
@@ -2493,6 +2494,7 @@ export class McpServer {
           deletedNote(out.title, this.removalOpts.erasedBy ?? "local"),
           titleCutWords(titlesCut),
           mentionWords(mentioned, { cut: cut !== null && cut.items > 0, here: this.scope, nightRuns: this.counterpart.dreams.setting() !== "off", pageWaits: cut?.pageWaits === true }),
+          SHOWN_BEFORE_NOTE,
         ]
           .filter((x): x is string => x !== null)
           .join(" "),

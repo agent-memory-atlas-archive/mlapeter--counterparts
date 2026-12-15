@@ -3141,7 +3141,8 @@ export class Counterpart {
           const cut = cutSentences(body, (x) => keys.has(claimKey(x)));
           if (cut.cut === 0) continue;
           const empty = pageClaims(cut.body).length === 0;
-          this.store.revise(row, { body: empty ? MENTION_CUT_BODY : cut.body, reason, ...(r.model === null ? {} : { model: r.model }) });
+          // Not new writing: the journal keeps when it was last written.
+          this.store.revise(row, { body: empty ? MENTION_CUT_BODY : cut.body, reason, touch: false, ...(r.model === null ? {} : { model: r.model }) });
           if (empty) this.store.archive(row, MENTION_CUT_REASON);
           out.chapters += 1;
         } catch {
@@ -3221,7 +3222,7 @@ export class Counterpart {
           const row = this.store.row(rid);
           if (row === undefined) continue;
           // The body is untouched, so the row keeps its model (`Store#revise`).
-          this.store.revise(rid, { title: null, reason: TITLE_CUT_REASON });
+          this.store.revise(rid, { title: null, reason: TITLE_CUT_REASON, touch: false });
           cut.push(rid);
           if (row.type === "episode") out.chapters += 1;
           else out.summaries += 1;
@@ -3258,7 +3259,7 @@ export class Counterpart {
         const title = titleBeforeCut(this.store, rid);
         if (title === null) continue;
         try {
-          this.store.revise(rid, { title, reason: TITLE_RESTORE_REASON });
+          this.store.revise(rid, { title, reason: TITLE_RESTORE_REASON, touch: false });
           restored += 1;
         } catch {
           /* left untitled */

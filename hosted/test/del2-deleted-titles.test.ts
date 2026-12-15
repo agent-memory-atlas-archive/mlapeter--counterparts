@@ -80,7 +80,7 @@ describe("DEL2 on hosted: delete_memory takes the title off the chapter named af
     const held = await tool(url, "delete_memory", { session: b, id }, auth);
     assert.equal(held["reason"], "held");
     const note = String(held["note"]);
-    assert.ok(note.includes("Its title is also off one chapter named after it, so no listing shows it now."), note);
+    assert.ok(note.includes("Its title is also off one chapter named after it."), note);
     assert.ok(note.includes(`It's also mentioned in one journal chapter (${episode}`), note);
     assert.ok(note.includes('Say "remove it now"'), note);
     assert.ok(!note.replace(/^Deleted: "[^"]*"\./, "").includes(WORD));
