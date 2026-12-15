@@ -99,7 +99,7 @@ import { homedir } from "node:os";
 
 import { NONESSENTIAL_TRAFFIC_ENV, UPDATE_CHECK_ENV, UPDATE_OFF_KEY, askedOff, updateSwitch } from "../update-check.js";
 import type { UpdateSwitch } from "../update-check.js";
-import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, runsNoNightChain, wordingFor } from "../hosts.js";
+import { CLAUDE_AI_HOST, CODEX_HOST, CODEX_HOST_NAME, CODE_TAB_ENTRYPOINT, DEFAULT_HOST, DESKTOP_HOST, DESKTOP_SCOPE, chatScopeOf, claudeCodeEnvMarker, hostOfClient, isChatHost, isPseudoScope, isReaderHost, NO_NIGHT_CHAIN_SEEN_KEY, readsStructuredOnly, runsNoNightChain, wordingFor } from "../hosts.js";
 import { READER_FEELINGS_META_KEY, READER_SAID_BY_META_KEY, READER_US_META_KEY, isCounterpartIdentityRow, readerLabel, writesReaderSelf, writesReaderUs } from "../../core/reader-note.js";
 import type { ReaderSelf } from "../../core/reader-note.js";
 import { PLUGIN_ROOT_ENV, recordedForThisCopy } from "../plugin.js";
@@ -435,6 +435,8 @@ export class McpServer {
    * `clientName` stands in. Set for one `handle`; calls on one server run one at a time.
    */
   private callClient: string | null | undefined = undefined;
+  /** The field this call's result sends once (`resultOnce`), cut at the end of `call`; null: none. */
+  private onceField: string | null = null;
   /** This call carried a connection id the door doesn't know (GW1 review: after a deploy): no night line, no claim. */
   private callUnknownConnection = false;
   /** The claude.ai trial's canary, said in `instructions` only (`McpServerOptions.canary`). */
@@ -841,6 +843,7 @@ export class McpServer {
     // Calls arrive one at a time over stdio, so one slot is enough.
     this.writeTripped = null;
     this.partHanded = null;
+    this.onceField = null;
     // CLAUDE DESKTOP: WHICH SESSION IS THIS CALL (2026-09-30) — bound per call,
     // before anything reads `this.session`, and let go when the call ends.
     // `wake` binds nothing: it makes the session. Nothing here writes in a place
@@ -875,8 +878,9 @@ export class McpServer {
       const served = desktopCall ? this.afterDesktopCall(name, result as ToolResult) : (result as ToolResult);
       const out = this.withinCeiling(name, args, this.withUpdateNotice(name, served));
       this.writePart(out);
-      return out;
+      return this.sendOnce(out);
     } finally {
+      this.onceField = null;
       this.callSession = null;
       this.callBoundBy = null;
       this.callRefusal = null;
@@ -3744,7 +3748,7 @@ export class McpServer {
     this.noteRecall(dreamRow, 0, question, false, shipped, ids, key);
     this.markSeen(ids, key);
     this.noteAsked(ids, key, question);
-    if (dreams.length === 0) return this.result(payload, false);
+    if (dreams.length === 0) return this.resultOnce(payload, "answer");
     this.emit("mcp.recall.nights", undefined, { dreams: dreams.length, why: dreams.map((d) => d.why).join(",") });
     // A dream is recalled (its reach widens, `dream/recalled.ts`) when the
     // question PROMPTED it — matched by words or meaning on a question that
@@ -3753,7 +3757,7 @@ export class McpServer {
     // product word here), and not a dream beside an ordinary answer: a list
     // shown credits nothing (the 09-14 rule for memories). Review of #663.
     if (naming) for (const d of dreams) if (TOUCHING_WHYS.has(d.why)) this.noteDreamTouched(d.night.id, "asked");
-    return this.result(shipped, false);
+    return this.resultOnce(shipped, "answer");
   }
 
   /**
@@ -5728,6 +5732,46 @@ export class McpServer {
       structuredContent: payload,
       ...(isError ? { isError: true } : {}),
     };
+  }
+
+  /**
+   * ONE FIELD SENT ONCE ON CLAUDE.AI (DIR3b, 2026-12-15, the directory policy
+   * pass's O14 / 5.B): the night's `prompt` (dream and reflect launch) and a
+   * question's `answer` are long, and `result` puts the whole payload in both
+   * the text and `structuredContent`. Served as claude.ai (`placeHost`), the
+   * field rides in the text alone, and `structuredContent` says where it went
+   * (`inText`). What claude.ai and ChatGPT hand the model was never read here,
+   * so the text, which every host shows, keeps it (the brief's default). A
+   * client known to read `structuredContent` alone (`readsStructuredOnly`:
+   * Claude Code, the 09-29 finding) gets both, as every local host does.
+   *
+   * MARKED HERE, CUT LAST (`sendOnce`, at the end of `call`): a result is
+   * rebuilt from its `structuredContent` on the way out (the unbound note, the
+   * Desktop extras, the net), and a field already cut would be lost from both.
+   */
+  private resultOnce(payload: Record<string, unknown>, field: string): ToolResult {
+    if (this.placeHost === CLAUDE_AI_HOST && !readsStructuredOnly(this.callClient === undefined ? this.clientName : this.callClient)) this.onceField = field;
+    return this.result(payload, false);
+  }
+
+  /** `resultOnce`'s cut: only when a text item carries the very same field, so the field is never lost. */
+  private sendOnce(out: ToolResult): ToolResult {
+    const field = this.onceField;
+    this.onceField = null;
+    if (field === null || !(field in out.structuredContent)) return out;
+    const value = out.structuredContent[field];
+    const carried = out.content.some((c) => {
+      if (c.type !== "text") return false;
+      try {
+        const p = JSON.parse(c.text) as unknown;
+        return p !== null && typeof p === "object" && (p as Record<string, unknown>)[field] === value;
+      } catch {
+        return false;
+      }
+    });
+    if (!carried) return out;
+    const { [field]: _sent, ...rest } = out.structuredContent;
+    return { ...out, structuredContent: { ...rest, inText: field } };
   }
 
   private emit(

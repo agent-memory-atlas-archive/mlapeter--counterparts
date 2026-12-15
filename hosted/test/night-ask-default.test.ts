@@ -177,7 +177,10 @@ describe("DIR2: a new hosted account starts on dreaming ask", () => {
     const s = String((await call(r, "wake", {})).out["session"]);
     const launch = await call(r, "dream", { phase: "launch", session: s });
     assert.equal(launch.isError, false, launch.text);
-    assert.ok(String(launch.out["prompt"]).length > 0);
+    // Sent once on claude.ai (DIR3b): the prompt rides in the text, and the structured copy says so.
+    assert.equal(launch.out["prompt"], undefined);
+    assert.equal(launch.out["inText"], "prompt");
+    assert.match(String((JSON.parse(launch.text) as Record<string, unknown>)["prompt"]), /^⟦counterparts:dream launch⟧ You are asleep/);
     assert.equal((await call(r, "dream", { phase: "writer", session: s })).isError, false);
     const begun = await call(r, "dream", { phase: "begin", session: s });
     assert.equal(begun.isError, false, begun.text);

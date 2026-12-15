@@ -45,6 +45,7 @@ import { DREAM_RECALLED_EVENT, dreamReach } from "../src/core/dream/recalled.js"
 import { DREAM_TUNABLES } from "../src/core/dream/tunables.js";
 import { loadStaticModel, resolveStaticWeights } from "../src/core/embed/static.js";
 import type { PutInput } from "../src/core/store/index.js";
+import { wholePayload } from "./sent-once-fixture.js";
 
 const SESSION = "sess_d1_dreams";
 /** Ames's dream, as near the real one as an invented one gets. */
@@ -161,7 +162,7 @@ async function recall(url: string, args: Record<string, unknown>): Promise<Recor
   expect(res.status).toBe(200);
   const body = (await res.json()) as { result: { structuredContent: Record<string, unknown>; isError?: boolean } };
   expect(body.result.isError).not.toBe(true);
-  return body.result.structuredContent;
+  return wholePayload(body.result);
 }
 
 function nightsOf(p: Record<string, unknown>): Record<string, unknown>[] {
@@ -429,14 +430,14 @@ describe("the dream's own background agent gets no dream lines (review of #663)"
     mem(c, "On 2026-10-27 the seedlings went back on the benches.");
     const begun = c.dreams.begin({ session: "s-dreaming", at: "2026-10-27" });
     if (!begun.ok) throw new Error(`begin refused: ${begun.reason}`);
-    const asked = (await dreaming.call("recall", { question: "locked doors", mode: "facts" })).structuredContent as Record<string, unknown>;
+    const asked = wholePayload(await dreaming.call("recall", { question: "locked doors", mode: "facts" }));
     expect(asked["nights"]).toBeUndefined();
     expect(String(asked["answer"])).not.toContain(DREAM_LABEL);
-    const named = (await dreaming.call("recall", { question: "when did you last dream?", mode: "facts" })).structuredContent as Record<string, unknown>;
+    const named = wholePayload(await dreaming.call("recall", { question: "when did you last dream?", mode: "facts" }));
     expect(named["nights"]).toBeUndefined();
     const other = openServer({ dir, host: CLAUDE_AI_HOST, env: {}, session: "s-awake", embedder: TOPIC_EMBEDDER, lifecycle: { spawner: (_plan: SpawnPlan) => ({ pid: 4243 }) }, manifestVersion: () => null });
     closers.push(() => other.counterpart.close());
-    const awake = (await other.call("recall", { question: "locked doors", mode: "facts" })).structuredContent as Record<string, unknown>;
+    const awake = wholePayload(await other.call("recall", { question: "locked doors", mode: "facts" }));
     expect(nightsOf(awake).map((n) => n["id"])).toEqual([keys]);
   });
 });

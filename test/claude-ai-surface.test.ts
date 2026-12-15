@@ -33,6 +33,7 @@ import { serveHttp } from "../src/adapters/remote/http.js";
 import type { RunningHttp } from "../src/adapters/remote/http.js";
 import { FRAMING } from "../src/core/self/index.js";
 import { openDb } from "../src/core/store/db.js";
+import { wholePayload } from "./sent-once-fixture.js";
 
 let root: string;
 const closers: (() => unknown)[] = [];
@@ -900,9 +901,9 @@ describe("dream and reflect name the routine on claude.ai (OL1c)", () => {
 
     const call = async (name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
       const body = await rpc(http.url, "tools/call", { name, arguments: args });
-      const r = body["result"] as { isError?: boolean; structuredContent: Record<string, unknown> };
+      const r = body["result"] as { isError?: boolean; content: { text: string }[]; structuredContent: Record<string, unknown> };
       expect({ name, phase: args["phase"], isError: r.isError ?? false, out: r.structuredContent }).toMatchObject({ isError: false });
-      return r.structuredContent;
+      return wholePayload(r);
     };
     const night = String((await tool(http.url, "wake", { night: true })).structured["session"]);
     const launched = await call("dream", { phase: "launch", session: night });

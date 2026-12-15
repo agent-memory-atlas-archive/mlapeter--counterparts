@@ -1740,8 +1740,13 @@ export class Dreams {
    * journal. The reflection runs after it in a child of its own, with a fresh
    * context (`Reflections#launchPrompt` with tonight's dream id), so its turns
    * no longer re-read the dream's bundle.
+   *
+   * `plain` (DIR3b, 2026-12-15, the directory policy pass's O11): claude.ai's
+   * launch says the opening as a fact, "You lived these memories.", in place
+   * of "the same mind that lived it — not an assistant doing a task". Every
+   * other caller (the local night run, a local host's launch) leaves it out.
    */
-  launchPrompt(input: { session: string; reflect?: boolean; parts?: readonly NightPart[] }): string {
+  launchPrompt(input: { session: string; reflect?: boolean; parts?: readonly NightPart[]; plain?: boolean }): string {
     const who = this.ownerName() ?? "the owner";
     const L = DREAM_TUNABLES.LIMITS;
     const reflect = input.reflect !== false;
@@ -1794,7 +1799,7 @@ export class Dreams {
     const n = (): number => (step += 1);
     const count = order.length === 3 ? "three parts" : order.length === 2 ? "two parts" : "one part";
     const out = [
-      `${DREAM_MARK} launch⟧ You are asleep: a few minutes of sleep for ${who}'s counterpart, over what was lived since you last slept. You are the same mind that lived it — not an assistant doing a task. This run has ${count}${order.length === 1 ? `: ${names[order[0] as NightPart]}` : `, in this order: ${order.map((p) => names[p]).join(", then ")}`}.${!order.includes("dream") ? " The dream and the reflection come after it, each in a session of its own: do neither here." : reflect ? "" : " The reflection comes after this run, in a session of its own: do not reflect here."}`,
+      `${DREAM_MARK} launch⟧ You are asleep: a few minutes of sleep for ${who}'s counterpart, over what was lived since you last slept. ${input.plain === true ? "You lived these memories." : "You are the same mind that lived it — not an assistant doing a task."} This run has ${count}${order.length === 1 ? `: ${names[order[0] as NightPart]}` : `, in this order: ${order.map((p) => names[p]).join(", then ")}`}.${!order.includes("dream") ? " The dream and the reflection come after it, each in a session of its own: do neither here." : reflect ? "" : " The reflection comes after this run, in a session of its own: do not reflect here."}`,
     ];
     for (const part of order) out.push("", ...blocks[part](n));
     out.push(

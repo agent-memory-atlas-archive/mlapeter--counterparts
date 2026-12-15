@@ -197,6 +197,19 @@ export function hostOfClient(clientName: unknown): string | null {
  */
 export const NO_NIGHT_CHAIN_CLIENTS: ReadonlySet<string> = new Set(["Gemini"]);
 
+/**
+ * MCP CLIENTS THAT HAND THE MODEL `structuredContent` AND DROP THE TEXT (the
+ * 09-29 finding, `mcp/NOTES.md`: Claude Code 2.1.284's own result conversion).
+ * A field sent once on claude.ai (`server.ts#resultOnce`, DIR3b) stays in both
+ * copies for these. The exact `clientInfo.name`.
+ */
+export const STRUCTURED_ONLY_CLIENTS: ReadonlySet<string> = new Set(["claude-code"]);
+
+/** Does this client read `structuredContent` alone (`STRUCTURED_ONLY_CLIENTS`)? */
+export function readsStructuredOnly(clientName: string | null | undefined): boolean {
+  return typeof clientName === "string" && STRUCTURED_ONLY_CLIENTS.has(clientName);
+}
+
 /** The store meta key set once at the first `initialize` from such a client (GW1): it survives a deploy. */
 export const NO_NIGHT_CHAIN_SEEN_KEY = "adapter.hosts.noNightChainSeen";
 
