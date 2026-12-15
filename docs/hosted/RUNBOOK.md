@@ -374,7 +374,7 @@ Each send logs `[hosted] alert.sent which=<spots-80|spots-95|spots-100|storage-7
 `alert.spots` and `alert.storage`), so a deploy doesn't re-send one. It is at least once: a send cut off by a
 crash is sent again about 15 minutes later, so now and then one may arrive twice.
 
-### Down from outside (UP1, 2026-12-15)
+### Down from outside (PING1, 2026-12-15)
 
 The alerts above come from the server, so they go quiet when it's down. `.github/workflows/uptime.yml` looks
 from outside: every 15 minutes GitHub curls `/readyz` and the run fails unless every check is `ok` (five tries,

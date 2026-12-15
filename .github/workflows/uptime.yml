@@ -1,4 +1,4 @@
-# Is app.counterparts.ai up? A look from outside, every 15 minutes (UP1, 2026-12-15).
+# Is app.counterparts.ai up? A look from outside, every 15 minutes (PING1, 2026-12-15).
 # The server's own alerts (AL1, ERR1: docs/hosted/RUNBOOK.md "Alerts to you", "Errors")
 # can't say it's down when it's down; this can. It curls /readyz and fails unless
 # "ready" is true and every check is "ok", after five tries 45 seconds apart (a deploy's
