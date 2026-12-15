@@ -110,6 +110,9 @@ the volume, and what leaves for R2 is sealed to a recovery key whose private hal
    | `HOSTED_FUNNEL_OURS` | optional: our own addresses the `funnel` command leaves out, comma-separated, `*` for any run of characters (Mike's and Katie's; the public ones are built in). Read by `funnel` and `mail`. Unset: only the built-in ones are left out, and `funnel` says so |
    | `HOSTED_ALERT_EMAIL` | optional: your address for the alerts ("Alerts to you" below). Unset: no alert is sent |
    | `HOSTED_STORAGE_ALERT_BYTES` | optional: the first storage alert at this many used bytes instead of 70% of the volume. Leave unset |
+   | `DEMO_ANTHROPIC_API_KEY` | optional: the /try/ demo's own Anthropic key ("The /try/ demo" below). Unset or empty: the demo's doors answer "off" and no model is called |
+   | `HOSTED_DEMO` | optional: `off` keeps the demo off whatever `demo on` says. Leave unset |
+   | `HOSTED_DEMO_ORIGINS` | optional: browser origins the demo answers, comma-separated. Unset: `https://counterparts.ai` only |
    | `HOSTED_HOOKS_DOOR` | optional: `1` turns on the hooks door (`/hooks/wake`) and the hooks keys on the account page, for the Claude plugin. Unset: both a 404 |
    | `HOSTED_HOOKS_PLUGIN_DOWNLOAD` | optional (for everyone since PL2): `1` puts "Download the plugin" on every account page (the claude.ai cloud plugin, zipped with a new hooks key inside, counted against the five). **Does nothing without `HOSTED_HOOKS_DOOR=1`**; the start logs a warning if it's set without it |
    | `HOSTED_HOOKS_PLUGIN_DOWNLOAD_ONLY` | optional: the same download for these accounts only, comma-separated emails (any case) or person ids, e.g. `you@example.com`. Set alone, or beside the one above (the list wins). Everyone else: no button, the form a 404. Also needs `HOSTED_HOOKS_DOOR=1`. A list naming no valid account offers it to nobody, with a warning |
@@ -373,6 +376,53 @@ Each send logs `[hosted] alert.sent which=<spots-80|spots-95|spots-100|storage-7
 `alert.failed` and is tried again at the next check. The state is in the control database (`settings`,
 `alert.spots` and `alert.storage`), so a deploy doesn't re-send one. It is at least once: a send cut off by a
 crash is sent again about 15 minutes later, so now and then one may arrive twice.
+
+### The /try/ demo (DEMO D1, 2026-12-15)
+
+The site's /try/ page talks to `POST /demo/turn`, `/demo/new`, `/demo/erase` and `GET /demo/state`,
+`/demo/challenge` here. Each visitor gets a throwaway store (no account, no backup, in no count), erased 14 days
+after their last message or at once from the page. Their chat text is kept apart from every account, in
+`demo/demo.sqlite` on the volume, and erased with them.
+
+**Turning it on (once, Mike's hands):**
+
+1. In the Anthropic Console, make a **workspace of its own** for the demo (say `counterparts-demo`) and give it a
+   **monthly spend limit** (say $200). That is the second guard beside the server's own $5 a day: a shared
+   workspace once ran out of its monthly limit from journal testing.
+2. Make an API key in that workspace. Put it in Railway as `DEMO_ANTHROPIC_API_KEY`, on the hosted service only.
+   Nothing prints it; the server hands it to the demo's model and nothing else reads that variable.
+3. Redeploy. The start logs `[hosted] demo: key set; on unless demo off`.
+
+**The switch and the cap** (`railway ssh`, then `node --import ./src/adapters/node-hooks.mjs hosted/src/main.ts demo …`;
+each takes effect at the next request, no restart):
+
+- `demo` shows on/off, the cap, today's spend and today's counts.
+- `demo off` / `demo on`. `HOSTED_DEMO=off` in Railway is a second off switch; so is removing the key.
+- `demo cap 7.50` sets the daily cap in dollars (default $5, at most $100).
+
+**How the money works:** replies are Claude Sonnet 5.5 until the day's spend (spent plus calls still out) reaches 80% of
+the cap, then Claude Haiku 5.5. Every model call reserves its worst case before it is sent and settles to the real
+cost after; a call that fails (a timeout, a dropped connection) is counted at its whole worst case, and the demo's
+model never retries by itself. So the day's spend stays under the cap, short of a worst case estimated too low (the
+input is counted at three characters a token; a message is at most 600). A new visitor's store is made only after a
+first call's worth is reserved, so a day at its cap makes no stores. The switch is read again before every call,
+between a turn's rounds too. Server-side model fallbacks are off: a refused reply gets the demo's own line. At the cap
+the demo rests until 00:00 UTC and the page says so with the sign-up link; one email a day goes to `HOSTED_ALERT_EMAIL` (logged `[hosted] demo.cap`). One small Haiku call per
+message checks for crisis words and shows help lines; it is in the same ledger.
+
+**Limits** (loose; tighten only on a real problem): 12 messages and 3 new conversations per visitor a UTC day, 600
+characters a message, 10 new visitors and 40 messages per network address in 24 hours (an IPv6 address counts by its
+/64), 100 new visitors a day in all, none while the volume has under 1 GB free (logged `demo.disk-low`), 8 MB a demo
+store (its WAL counts, as on `/mcp`).
+
+**What the bot guard is, plainly:** the proof-of-work puzzle, the Origin check and the honeypot stop browsers and lazy
+scripts. A script written for this demo solves the puzzle and sets any Origin it likes. What actually bounds abuse is
+the per-address caps, the daily cap on new visitors and the daily dollar cap (plus the Console workspace's monthly
+limit). If bots show up in the counts (`demo`), lower the caps or turn it off; Turnstile is the plan's next step.
+
+**Walking it locally** with the site: run the server with `PUBLIC_ORIGIN=http://localhost:8080`, `MAIL=log`,
+`BACKUPS=off`, `HOSTED_DEMO_ORIGINS=http://localhost:3000` (the site's dev origin) and a key in
+`DEMO_ANTHROPIC_API_KEY`; that run spends from the same workspace.
 
 ### Down from outside (PING1, 2026-12-15)
 

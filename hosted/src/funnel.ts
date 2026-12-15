@@ -11,7 +11,8 @@
  * repo) or in `HOSTED_FUNNEL_OURS` (comma-separated, for personal addresses that don't belong in the
  * code), or when the account is a reviewer's (`people.kind`, as `Accounts#counts` leaves them out).
  * The match runs in SQL and comes back as a yes or no, so no address reaches this process's memory.
- * `--include-ours` counts everyone.
+ * `--include-ours` counts everyone. A demo visitor (`people.kind = 'demo'`, DEMO D1) is no account and is
+ * never read at all, with or without it.
  *
  * THE STAGES, the deepest one each person reached, tested deepest first (a later signal survives
  * where an earlier one may not: a disconnect deletes the grant, a tool call's day stays):
@@ -219,7 +220,7 @@ export function funnelCommand(
           `SELECT p.id, p.created_at, p.state, p.last_seen_on,
              (p.kind IS 'reviewer' OR EXISTS (SELECT 1 FROM identities i WHERE i.person_id = p.id AND i.kind = 'email' AND (${match}))) AS ours,
              EXISTS (SELECT 1 FROM stores s WHERE s.person_id = p.id AND s.opened_at IS NOT NULL) AS opened
-           FROM people p`,
+           FROM people p WHERE p.kind IS NULL OR p.kind = 'reviewer'`,
         )
         .all(...likes) as PersonRow[];
       const allowed = db.prepare("SELECT person_id, detail FROM audit WHERE action = 'oauth.allowed' AND person_id IS NOT NULL").all() as { person_id: string; detail: string | null }[];

@@ -1496,3 +1496,47 @@ before EM1 deploys.
   to the list getting the cut. `test/dir3b-local-unchanged.test.ts` covers Claude Code and Desktop. When a field was
   sent once, the hosted test helper `tool` reads it from the text. The local tests still read `structuredContent`
   directly, so a cut on a local door would fail them.
+
+## DEMO D1 (2026-12-15): the /try/ demo's hosted core
+
+- **A fresh store's wake carries no memories.** The first build fed the engine's `wake` into a new conversation and
+  the opener knew nothing: on hosted a wake is the bundle the last boundary published ("No briefing has been composed
+  yet"), and the demo runs no `session_end`. With an assembled wake (`wakeBudgetFor`, per store) it is the self, the
+  "coming up" and the "still open", but still not "what they told me an hour ago". So the demo adds the memories its
+  panel shows, read live from the store (a deleted, held, archived or replaced one is left out), under "What you kept
+  about them". It also drops the wake's "Where this folder stands" paragraph, which asks for a `session_end` handoff
+  the demo doesn't offer. A host with `nights: "host"` drops it the same way.
+- **Quiet wake.** The demo wakes with `night: true`: no night ask, no share, no first-meeting line, on a day-2 return
+  as on day 1 (test). The app's `nights` setting stays as it is: a per-store nights setting is RES1's.
+- **The quota is checked in the frame.** `limits.wrap` guards the `/mcp` door only, and the demo calls `server.call`
+  in-process, so `Demo#engine` refuses a `remember` once the store's bytes pass the limit. The limit is 8 MB, not the
+  plan's 2 MB, because the count includes the WAL: 0.6 MB after one turn and 1.6 MB after twelve remembers (test,
+  printed), before SQLite folds the WAL back at about 4 MB.
+- **Disk.** A store per visitor at about 1.5 MB, kept 14 days. The review (#1002) found the first round's claim that
+  spend bounds it was wrong: a visitor who sends one cheap message makes a whole store, so a script could make the
+  daily cap's worth of stores for cents. Now: 100 new visitors a day (14 days: about 2 GB at most), none while the
+  volume has under 1 GB free (`DEMO_MIN_FREE_BYTES`, `statfs` as the alerts read it), and a store only after a first
+  call's worth of spend is reserved (so a day at its cap makes none). The storage alert at 70% still stands behind it.
+- **Erase and a turn never overlap.** A visitor is held `busy` through a turn and through an erase: "Erase this now"
+  answers 409 (still answering) during a turn, and the sweep leaves them to the next tick. Every store call also checks,
+  before the open and again in the store's queue, that the store is still that visitor's live demo store: a forgotten
+  visitor's store id is unknown to the accounts, and the tenants would make an unknown store anew. After an erase the
+  demo file's WAL is folded and truncated.
+- **14 days is real.** The sweep deletes every line older than 14 days whatever the visitor's last message says (a
+  visitor who comes back every 13 days keeps a store, never an older transcript), and lines or kept rows whose visitor
+  row is gone.
+- **For D3 (the site):** render `reply`, `opener`, `lines[].text` and `kept[].text` as TEXT (textContent), never as
+  HTML or Markdown, and make no links of them. A model's reply and a visitor's own words are untrusted.
+- **The site's origin.** counterparts.ai serves the site; www.counterparts.ai answers 308 to it (checked 12-15), so
+  `https://counterparts.ai` is the one origin the demo needs.
+- **Session life.** The engine lets a chat's session go quiet 4 hours after its last tool call. The demo wakes a
+  conversation again 3 hours after its wake or its last call (`DEMO_SESSION_FRESH_MS`); a remember 5 hours and a
+  day later still lands (test).
+- **Workers.** Each wake starts the store's worker (three spawns over one visitor's three
+  wakes, test), as any claude.ai chat's does. The pool caps them at 2 at once.
+- **Prices and effort.** Sonnet 5.5 at $2/$10 per MTok (cache reads $0.10), Haiku 5.5 at $0.10/$0.50, both from the
+  claude-api skill's table cached 2026-11-03, not the live pricing page. Both run at `effort: "low"`, since Sonnet
+  5.5 refuses disabled thinking. `max_tokens` 1500 covers thinking and reply together. A server-side fallback is
+  priced as the model that answered.
+- **Not verified against the live API:** no key on the machine it was built on. Everything here runs on a scripted model.
+

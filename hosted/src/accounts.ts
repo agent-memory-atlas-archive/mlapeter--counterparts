@@ -44,6 +44,7 @@ import { dirname } from "node:path";
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
 import { HOOKS_KEYS_SCHEMA, HooksKeys } from "./hooks-keys.js";
+import { DayCounts, SpendLedger } from "./spend.js";
 
 export const LINK_MS = 15 * 60 * 1000;
 /** Wrong tries a login code takes before it is dead (the link still works): 5 of 10^6 values per email asked for. */
@@ -61,6 +62,24 @@ export const REVIEWER_DEFAULT_DAYS = 90;
 export const MAX_EMAIL = 254;
 /** A delete's grace (Mike, 2026-10-27): the account is locked at once and erased this long after, unless it is kept. */
 export const DELETE_GRACE_MS = 24 * 60 * 60 * 1000;
+/**
+ * DEMO D1 (2026-12-15): the kinds a person can be made as by `signUpWithIdentity` (`people.kind`). Anything with a
+ * kind is left out of the spots, the counts, the funnel, the onboarding mail and the alerts a sign-up checks.
+ */
+export const PERSON_KINDS = ["demo"] as const;
+export type PersonKind = (typeof PERSON_KINDS)[number];
+/** Kinds whose stores are never backed up (`liveStoreIds`): erased on a short clock, never replicated or restored. */
+export const UNBACKED_KINDS: readonly string[] = ["demo"];
+/** The demo's daily spend cap when `demo cap` was never set (Mike, 12-15: $5/day). */
+export const DEMO_DEFAULT_CAP_CENTS = 500;
+/** The most `demo cap` takes ($100/day): a typo of an extra digit or two is refused. */
+export const DEMO_MAX_CAP_CENTS = 10_000;
+
+/** The demo's switch (`settings` row `demo`). */
+export interface DemoSwitch {
+  readonly on: boolean;
+  readonly capCents: number;
+}
 /** AR1 (Mike, 2026-11-10): an audit row, and a deleted account's tombstone, are kept this long (from the row's time; from the erase), then erased. */
 export const RETENTION_DAYS = 365;
 export const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
@@ -276,7 +295,7 @@ export function cleanAttribution(raw: { r?: unknown; utm_source?: unknown; ref?:
 
 /** What the operator's counts endpoint answers (`counts.ts`): counts only. */
 export interface Counts {
-  /** People with an account, as the spots count them (not deleted, not a reviewer's). */
+  /** People with an account, as the spots count them (not deleted, no `kind`: not a reviewer's, not a demo visitor's). */
   readonly accounts: number;
   /**
    * Of them, those with a tool call on record (`last_seen_on` set): any MCP tool call since this
@@ -458,6 +477,10 @@ export class Accounts {
   private readonly onboardingMail: boolean;
   /** PLG1: the per-person keys the hooks door takes (`hooks-keys.ts`), in this database. */
   readonly hooksKeys: HooksKeys;
+  /** DEMO D1: model spend per pot and period (`spend.ts`), in this database. Counts only. */
+  readonly spend: SpendLedger;
+  /** DEMO D1: a product's daily counts (`spend.ts#DayCounts`), in this database. Aggregates only. */
+  readonly dayCounts: DayCounts;
 
   constructor(opts: AccountsOptions) {
     mkdirSync(dirname(opts.path), { recursive: true, mode: 0o700 });
@@ -553,6 +576,8 @@ export class Accounts {
     // A deleted person's keys are erased with the rest (`markDeleted`); this sweeps rows an older build left.
     this.db.run("DELETE FROM hooks_keys WHERE person_id IN (SELECT id FROM people WHERE state = 'deleted')");
     this.hooksKeys = new HooksKeys(this.db, () => this.now(), (personId, action, detail) => this.audit(personId, null, action, detail));
+    this.spend = new SpendLedger(this.db);
+    this.dayCounts = new DayCounts(this.db);
   }
 
   // ── a new account's welcome and its one day-two nudge (EM1) ─────────────
@@ -576,13 +601,13 @@ export class Accounts {
 
   /**
    * The accounts a day-two nudge may be due for: marked, still to come, active (not suspended, not a
-   * delete pending, not deleted), not a reviewer's, no tool call ever (`last_seen_on`), signed up at
+   * delete pending, not deleted), no `kind` (not a reviewer's or a demo visitor's), no tool call ever (`last_seen_on`), signed up at
    * least `NUDGE_AFTER_MS` ago. Oldest first. Whether an AI holds a grant is the caller's to check.
    */
   nudgesDue(): string[] {
     return this.db
       .all<{ id: string }>(
-        "SELECT id FROM people WHERE onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND created_at <= ? AND created_at > ? ORDER BY created_at",
+        "SELECT id FROM people WHERE onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NULL AND last_seen_on IS NULL AND created_at <= ? AND created_at > ? ORDER BY created_at",
         this.now() - NUDGE_AFTER_MS,
         this.now() - NUDGE_UNTIL_MS,
       )
@@ -598,7 +623,7 @@ export class Accounts {
     return this.db.transaction((): boolean => {
       if (this.mailOptedOut(personId)) return false;
       this.db.run(
-        "UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NOT 'reviewer' AND last_seen_on IS NULL AND created_at <= ? AND created_at > ?",
+        "UPDATE people SET onboard_mail = 'done' WHERE id = ? AND onboard_mail IN ('new', 'welcomed') AND state = 'active' AND kind IS NULL AND last_seen_on IS NULL AND created_at <= ? AND created_at > ?",
         personId,
         this.now() - NUDGE_AFTER_MS,
         this.now() - NUDGE_UNTIL_MS,
@@ -730,7 +755,7 @@ export class Accounts {
    * every number here adds up with the spots. Aggregates only, never a row.
    */
   counts(): Counts {
-    const who = "FROM people WHERE state != 'deleted' AND kind IS NOT 'reviewer'";
+    const who = "FROM people WHERE state != 'deleted' AND kind IS NULL";
     const spots = this.spots();
     const since = utcDay(this.now() - 6 * 24 * 60 * 60 * 1000);
     const by = (col: (typeof ATTRIBUTION_COLUMNS)[number]): Record<string, number> => {
@@ -749,7 +774,7 @@ export class Accounts {
       // Over the same people as the rest (the spots' people: no tombstone, no reviewer).
       otherBrowser7d:
         this.db.get<{ n: number }>(
-          "SELECT count(*) AS n FROM audit JOIN people ON people.id = audit.person_id WHERE audit.action = 'login.link.other-browser' AND audit.at > ? AND people.state != 'deleted' AND people.kind IS NOT 'reviewer'",
+          "SELECT count(*) AS n FROM audit JOIN people ON people.id = audit.person_id WHERE audit.action = 'login.link.other-browser' AND audit.at > ? AND people.state != 'deleted' AND people.kind IS NULL",
           this.now() - 7 * 24 * 60 * 60 * 1000,
         )?.n ?? 0,
     };
@@ -853,8 +878,9 @@ export class Accounts {
     const raw = this.db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'spots'")?.value;
     const n = raw === undefined ? 0 : Number(raw);
     const total = Number.isInteger(n) && n >= 0 ? n : 0;
-    // A reviewer's account (DIR1) is the operator's, never a public spot's.
-    const people = this.db.get<{ n: number }>("SELECT count(*) AS n FROM people WHERE state != 'deleted' AND kind IS NOT 'reviewer'")?.n ?? 0;
+    // A reviewer's account (DIR1) is the operator's, never a public spot's; a demo visitor (DEMO D1) is no account at all.
+    // Any `kind` is left out: only an ordinary account (kind NULL) counts.
+    const people = this.db.get<{ n: number }>("SELECT count(*) AS n FROM people WHERE state != 'deleted' AND kind IS NULL")?.n ?? 0;
     return { total, people, left: Math.max(0, total - people) };
   }
 
@@ -1272,11 +1298,17 @@ export class Accounts {
    * The value is the caller's to choose: a hash of a provider's id works the
    * same and keeps the raw id out of this database. The value is never
    * audited; a sign-in by it is (`login.identity`, the kind as detail).
+   *
+   * `personKind` (DEMO D1): what kind of person a NEW one is (`people.kind`), written in the
+   * same INSERT, so no moment exists where they count as an account (the spots, the alerts a
+   * sign-up checks, the counts). `demo` is the only one so far; `reviewer` is `createReviewer`'s.
+   * Absent: an ordinary account (NULL). An existing person keeps theirs.
    */
-  signUpWithIdentity(input: { kind: string; value: string; timeZone?: unknown }): IdentitySignUp {
+  signUpWithIdentity(input: { kind: string; value: string; timeZone?: unknown; personKind?: PersonKind }): IdentitySignUp {
     const { kind, value } = input;
     if (typeof kind !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(kind) || kind === "email") throw new Error("signUpWithIdentity: kind is a short lowercase name (letters, digits, hyphens) other than 'email'");
     if (typeof value !== "string" || value.length === 0 || value.length > 512) throw new Error("signUpWithIdentity: value is 1 to 512 characters");
+    if (input.personKind !== undefined && !PERSON_KINDS.includes(input.personKind)) throw new Error("signUpWithIdentity: personKind is one of PERSON_KINDS");
     return this.db.transaction((): IdentitySignUp => {
       const at = this.now();
       const existing = this.personByIdentity(kind, value);
@@ -1288,7 +1320,7 @@ export class Accounts {
       }
       const personId = id128();
       const storeId = id128();
-      this.db.run("INSERT INTO people (id, created_at, state, time_zone, invite_id) VALUES (?, ?, 'active', ?, NULL)", personId, at, validTimeZone(input.timeZone));
+      this.db.run("INSERT INTO people (id, created_at, state, time_zone, invite_id, kind) VALUES (?, ?, 'active', ?, NULL, ?)", personId, at, validTimeZone(input.timeZone), input.personKind ?? null);
       this.db.run("INSERT INTO identities (id, person_id, kind, value, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?)", id128(), personId, kind, value, at, at);
       this.db.run("INSERT INTO stores (id, person_id, created_at, state) VALUES (?, ?, ?, 'active')", storeId, personId, at);
       this.audit(personId, storeId, "signup", kind);
@@ -1420,9 +1452,83 @@ export class Accounts {
    * rewrap's key objects, the tombstone check. Nothing serves it (`storeLocked`).
    */
   liveStoreIds(): string[] {
+    // DEMO D1: a demo visitor's store is never backed up (`UNBACKED_KINDS`): erased 14 days after its last message,
+    // and never replicated, keyed or restored. Left out here, which feeds the sidecar's configuration and start-up's checks.
     return this.db
-      .all<{ id: string }>("SELECT s.id FROM stores s JOIN people p ON p.id = s.person_id WHERE s.state IN ('active', 'pending-delete') AND p.state != 'deleted'")
+      .all<{ id: string }>(`SELECT s.id FROM stores s JOIN people p ON p.id = s.person_id WHERE s.state IN ('active', 'pending-delete') AND p.state != 'deleted' AND (p.kind IS NULL OR p.kind NOT IN (${UNBACKED_KINDS.map(() => "?").join(", ")}))`, ...UNBACKED_KINDS)
       .map((r) => r.id);
+  }
+
+  /** The kind of the person who owns this store (`people.kind`): null for an ordinary account or an unknown store. */
+  kindOfStore(storeId: string): string | null {
+    return this.db.get<{ kind: string | null }>("SELECT p.kind FROM stores s JOIN people p ON p.id = s.person_id WHERE s.id = ?", storeId)?.kind ?? null;
+  }
+
+  /** A person's kind (`people.kind`): null for an ordinary account or an unknown person. */
+  kindOf(personId: string): string | null {
+    return this.db.get<{ kind: string | null }>("SELECT kind FROM people WHERE id = ?", personId)?.kind ?? null;
+  }
+
+  /** Is this store one that is never backed up (its person's kind is in `UNBACKED_KINDS`)? */
+  unbackedStore(storeId: string): boolean {
+    const kind = this.kindOfStore(storeId);
+    return kind !== null && UNBACKED_KINDS.includes(kind);
+  }
+
+  /** Every person of this kind (`people.kind`), any state: the demo's sweep finds one its own table lost. */
+  peopleOfKind(kind: PersonKind): { personId: string; createdAt: number; state: string }[] {
+    return this.db.all<{ id: string; created_at: number; state: string }>("SELECT id, created_at, state FROM people WHERE kind = ?", kind).map((r) => ({ personId: r.id, createdAt: r.created_at, state: r.state }));
+  }
+
+  /**
+   * DEMO D1: a demo visitor's tombstone, FORGOTTEN at once after their erase. An account's tombstone is kept a
+   * year (AR1) because the bucket may hold its replica and key objects; a demo store never reached the bucket
+   * (`liveStoreIds`, `app.ts`'s `onCreated`), so nothing is left to guard. Only a `demo` person whose state is
+   * `deleted` and every store `deleted`. Writes no audit row. True when the person went.
+   */
+  forgetDemo(personId: string): boolean {
+    return this.db.transaction((): boolean => {
+      const p = this.db.get<{ state: string; kind: string | null }>("SELECT state, kind FROM people WHERE id = ?", personId);
+      if (p?.kind !== "demo" || p.state !== "deleted") return false;
+      if (this.db.get("SELECT 1 AS one FROM stores WHERE person_id = ? AND state != 'deleted' LIMIT 1", personId) !== undefined) return false;
+      this.db.run("DELETE FROM audit WHERE person_id = ? OR store_id IN (SELECT id FROM stores WHERE person_id = ?)", personId, personId);
+      this.db.run("DELETE FROM identities WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM web_sessions WHERE person_id = ?", personId);
+      this.hooksKeys.eraseOf(personId);
+      this.db.run("DELETE FROM stores WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM people WHERE id = ?", personId);
+      return true;
+    });
+  }
+
+  // ── the demo's switch (DEMO D1) ────────────────────────────────────────────
+
+  /** The demo's switch and daily cap, read from the database every time (`main.ts demo` writes from another process). Never set: on, `DEMO_DEFAULT_CAP_CENTS`. */
+  demoSwitch(): DemoSwitch {
+    const raw = this.db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'demo'")?.value;
+    let on = true;
+    let capCents = DEMO_DEFAULT_CAP_CENTS;
+    if (raw !== undefined) {
+      try {
+        const v = JSON.parse(raw) as { on?: unknown; capCents?: unknown };
+        if (typeof v.on === "boolean") on = v.on;
+        if (typeof v.capCents === "number" && Number.isInteger(v.capCents) && v.capCents >= 0 && v.capCents <= DEMO_MAX_CAP_CENTS) capCents = v.capCents;
+      } catch {
+        // An unreadable row reads as OFF: the switch fails closed.
+        on = false;
+      }
+    }
+    return { on, capCents };
+  }
+
+  /** `main.ts demo on|off|cap <dollars>`: takes effect at the next request, no restart. Audited. */
+  setDemoSwitch(change: { on?: boolean; capCents?: number }): DemoSwitch {
+    const now = this.demoSwitch();
+    if (change.capCents !== undefined && (!Number.isInteger(change.capCents) || change.capCents < 0 || change.capCents > DEMO_MAX_CAP_CENTS)) throw new Error(`demo cap: whole cents from 0 to ${String(DEMO_MAX_CAP_CENTS)}`);
+    const next = { on: change.on ?? now.on, capCents: change.capCents ?? now.capCents };
+    this.db.run("INSERT INTO settings (key, value, set_at) VALUES ('demo', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, set_at = excluded.set_at", JSON.stringify(next), this.now());
+    this.audit(null, null, "demo.switch", `${next.on ? "on" : "off"} ${String(next.capCents)}c`);
+    return next;
   }
 
   /** Is this store locked: a pending delete, or past it (erasing, erased)? Nothing opens it then. An unknown id: false. */

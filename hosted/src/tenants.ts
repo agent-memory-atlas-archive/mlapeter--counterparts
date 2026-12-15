@@ -126,7 +126,7 @@ export interface TenantsOptions {
    * plants with `plantTold(store, "local")` is switched to hosted's words at
    * the next open (`toldSurface: "hosted"`), so plant hosted's or none.
    */
-  readonly newStore?: (server: McpServer) => void;
+  readonly newStore?: (server: McpServer, storeId: string) => void;
   /**
    * Who runs the night on a chat's `wake` (`McpServerOptions.nights`, JS1).
    * Absent: `first-chat`, the day's first claude.ai chat (HN1).
@@ -158,6 +158,13 @@ export interface TenantsOptions {
    * and claude.ai's wakes are delivered as published, as before.
    */
   readonly wakeBudgetBytes?: number;
+  /**
+   * One store's wake budget, asked at each open (DEMO D1, 2026-12-15): a number overrides
+   * `wakeBudgetBytes` for that store, undefined leaves it. The demo's stores assemble every
+   * wake at session start (a visitor's new conversation must carry what the last one kept,
+   * and the demo runs no boundary that would publish a bundle); claude.ai's stay as published.
+   */
+  readonly wakeBudgetFor?: (storeId: string) => number | undefined;
 }
 
 /** A store whose account is set to be deleted: kept as it was, and never opened (`TenantsOptions.locked`). */
@@ -446,6 +453,8 @@ export class Tenants {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     settleLitestreamMeta(dir);
     const configPath = join(dir, "config.json");
+    const budget = this.opts.wakeBudgetFor?.(storeId) ?? this.opts.wakeBudgetBytes;
+    if (budget !== undefined && (!Number.isInteger(budget) || budget < 1_000)) throw new Error("a store's wake budget must be a whole number of bytes, 1,000 or more");
     const config: AdapterConfig = {
       dataDir: storeDir,
       ...(tenant.timeZone === undefined ? {} : { timeZone: tenant.timeZone }),
@@ -457,7 +466,7 @@ export class Tenants {
       snapshots: { daily: false },
       ...(this.opts.shares === undefined ? {} : { shares: this.opts.shares }),
       ...(this.opts.sharesPerWeek === undefined ? {} : { sharesPerWeek: this.opts.sharesPerWeek }),
-      ...(this.opts.wakeBudgetBytes === undefined ? {} : { injectionBudgetBytes: this.opts.wakeBudgetBytes }),
+      ...(budget === undefined ? {} : { injectionBudgetBytes: budget }),
     };
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     chmodSync(configPath, 0o600);
@@ -507,7 +516,7 @@ export class Tenants {
       rmSync(marker, { force: true });
     }
     if (fresh) {
-      (this.opts.newStore ?? startNewStore)(server);
+      (this.opts.newStore ?? startNewStore)(server, storeId);
       try {
         this.opts.onCreated?.(storeId);
       } catch {
@@ -615,6 +624,16 @@ export function startNewStore(server: McpServer): void {
   // how the memory works, seeing, deleting and taking it; not the four that
   // guide behaviour (`told.ts#GUIDANCE_TITLES`). An account that exists keeps its own.
   plantTold(store, "hosted", { factualOnly: true });
+}
+
+/**
+ * HOW A DEMO VISITOR'S STORE STARTS (DEMO D1, 2026-12-15): a new install with no night
+ * ask and NO starter notes. Hosted's starters tell how the account page, export and
+ * delete work; a demo visitor has no account, and a model that read them would offer what
+ * isn't there. The demo's own frame (`demo.ts`) says what the demo is.
+ */
+export function startDemoStore(server: McpServer): void {
+  beginNewInstall(server.counterpart.store, { dreaming: false });
 }
 
 /** The environment keys a worker child may inherit, beyond the `COUNTERPARTS_*` the plan pinned. */
