@@ -21,6 +21,7 @@ import { McpServer } from "../src/adapters/mcp/index.js";
 import type { ToolResult } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { readTimeAsk } from "../src/core/recall/index.js";
+import { CHAPTER_TITLE_CUT_CHARS, chapterTitleLine } from "../src/core/self/index.js";
 import { findable } from "./store-fixture.js";
 
 const ZONE = "America/Denver";
@@ -183,5 +184,55 @@ describe("P4(ii). a stated window with nothing inside and nothing before shows t
     const got = await facts(server(c), "what happened on 2024-03-05?");
     expect(got.ids).toEqual([]);
     expect(got.answer).not.toContain("from after it instead");
+  });
+});
+
+describe("P3(a). a chapter title is a line", () => {
+  const LONG =
+    "Zqmel shared her recent charity race for mental health and self-care efforts; Zqcar shared her plans and research on adoption for building a family, receiving encouragement from Zqmel";
+
+  test("the rule: past the line, the first clause is the title and the whole title heads the text; a line is left alone; a second pass changes nothing", () => {
+    const once = chapterTitleLine(LONG, "Conversation on 25 May 2023 about charity and adoption.");
+    expect(once.title).toBe("Zqmel shared her recent charity race for mental health and self-care efforts");
+    expect(once.text).toBe(`${LONG}\n\nConversation on 25 May 2023 about charity and adoption.`);
+    expect(chapterTitleLine(once.title, once.text)).toEqual(once);
+    // A title of a line, over a text of any length: as it came.
+    expect(chapterTitleLine("The zqkiln afternoon", "x")).toEqual({ title: "The zqkiln afternoon", text: "x" });
+    // Past the cut with a text shorter than itself: moved, though under the line.
+    const mid = "Zqjon and Zqgina caught up: Zqgina shared news of a fashion internship and Zqjon is finishing a business plan";
+    expect(mid.length).toBeGreaterThan(CHAPTER_TITLE_CUT_CHARS);
+    expect(chapterTitleLine(mid, "Short.").title).toBe("Zqjon and Zqgina caught up");
+    expect(chapterTitleLine(mid, "x".repeat(400)).title).toBe(mid);
+    // No clause end in reach: cut at a word, with an ellipsis, within the cut.
+    const run = `${"zqword ".repeat(30).trim()}`;
+    const cut = chapterTitleLine(run, "").title;
+    expect(cut.endsWith("…")).toBe(true);
+    expect(cut.length).toBeLessThanOrEqual(CHAPTER_TITLE_CUT_CHARS);
+  });
+
+  test("through the chapter tool: the episode and its summary take the line, the chapter's text keeps every word", async () => {
+    const c = brain();
+    const s = server(c);
+    const out = (await s.call("chapter", { text: "Conversation on 25 May 2023 about charity and adoption.", title: LONG, summary: "Charity race and adoption plans." }))
+      .structuredContent;
+    expect(out["stored"]).toBe(true);
+    const episodeId = out["episodeId"] as string;
+    const title = "Zqmel shared her recent charity race for mental health and self-care efforts";
+    expect(c.store.row(episodeId)?.title).toBe(title);
+    // The heading, then the whole title as the text's first paragraph, then the text as written.
+    expect(c.store.readProse(episodeId).body).toMatch(new RegExp(`^## chapter 1 [^\\n]*\\n\\n${LONG}\\n\\nConversation on 25 May 2023 about charity and adoption\\.\\n$`));
+    const summaryId = (out["summary"] as Record<string, unknown>)["memoryId"] as string;
+    expect(c.store.row(summaryId)?.title).toBe(title);
+  });
+
+  test("guard: a title of a line over a short chapter is stored as it came", async () => {
+    const c = brain();
+    const s = server(c);
+    const text = "Fired the zqkiln with Zqmel all afternoon; the glaze ran but the bowls held.";
+    const out = (await s.call("chapter", { text, title: "The zqkiln afternoon" })).structuredContent;
+    expect(out["stored"]).toBe(true);
+    const episodeId = out["episodeId"] as string;
+    expect(c.store.row(episodeId)?.title).toBe("The zqkiln afternoon");
+    expect(c.store.readProse(episodeId).body).toMatch(new RegExp(`^## chapter 1 [^\\n]*\\n\\n${text}\\n$`));
   });
 });
