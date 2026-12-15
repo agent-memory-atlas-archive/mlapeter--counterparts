@@ -127,13 +127,16 @@ export function estimateInputTokens(req: Pick<ModelRequest, "system" | "tools" |
 export class AnthropicModel implements Model {
   readonly name = "anthropic-api";
   private readonly client: Anthropic;
+  /** False: never the server-side fallback (the demo: a refusal gets its own fixed line, and the fallback bills at another rate). */
+  private readonly serverFallback: boolean;
 
   /**
    * `apiKey`: the product's own key, read from its own environment variable by the entry point. Never the zero-arg
    * client. `timeoutMs` and `maxRetries`: each call's own clock and retries (the SDK's defaults are 10 minutes and 2,
    * too long for a person waiting on a reply). A request's own `timeoutMs` still wins for that call.
    */
-  constructor(opts: { apiKey: string; client?: Anthropic; timeoutMs?: number; maxRetries?: number }) {
+  constructor(opts: { apiKey: string; client?: Anthropic; timeoutMs?: number; maxRetries?: number; serverFallback?: boolean }) {
+    this.serverFallback = opts.serverFallback ?? true;
     this.client = opts.client ?? new Anthropic({ apiKey: opts.apiKey, ...(opts.timeoutMs === undefined ? {} : { timeout: opts.timeoutMs }), ...(opts.maxRetries === undefined ? {} : { maxRetries: opts.maxRetries }) });
   }
 
@@ -162,7 +165,7 @@ export class AnthropicModel implements Model {
       ...(req.thinking === "disabled" ? { thinking: { type: "disabled" as const } } : {}),
     };
     const options = req.timeoutMs === undefined ? undefined : { timeout: req.timeoutMs, maxRetries: 0 };
-    const useFallback = FALLBACK_MODELS.has(req.model);
+    const useFallback = this.serverFallback && FALLBACK_MODELS.has(req.model);
     // The beta surface is typed apart from the stable one; the request shapes used here are the same on both.
     const res = (useFallback
       ? await this.client.beta.messages.create({ ...body, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } as never, options)

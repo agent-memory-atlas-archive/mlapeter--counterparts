@@ -9,9 +9,12 @@
  *
  * FAIL CLOSED: before a call, its worst case (`model.ts#worstCaseMicros`) is RESERVED, in
  * one statement that refuses when spent + reserved + this would pass the cap. After it, the
- * reservation is SETTLED to the real cost from the call's usage (or released when the call
- * threw). A process that dies between the two leaves a reservation behind: it counts until
- * the period ends, so a crash can only make the cap stricter, never looser.
+ * reservation is SETTLED to the real cost from the call's usage. A call that THREW is settled
+ * at its whole reservation: a timeout or a dropped connection may still have been billed, and
+ * the cap must hold whatever happened (the #1002 review). A process that dies between the two
+ * leaves a reservation behind: it counts until the period ends. Every way it can go wrong
+ * makes the cap stricter, never looser. A model behind this should not retry by itself
+ * (`maxRetries: 0`): one reservation covers one request.
  */
 import type { Db } from "../../src/core/store/db.js";
 import { costMicros, estimateInputTokens, worstCaseMicros } from "./model.js";
@@ -41,6 +44,14 @@ export class OverCap extends Error {
   constructor() {
     super("over the spend cap");
     this.name = "OverCap";
+  }
+}
+
+/** A call refused because its product was switched off (`MeteredModel`'s `open`), between rounds of a turn too. */
+export class SpendClosed extends Error {
+  constructor() {
+    super("switched off");
+    this.name = "SpendClosed";
   }
 }
 
@@ -101,8 +112,12 @@ export class MeteredModel implements Model {
   /** Told each settled call's cost (the frame's aggregates). A throw is swallowed. */
   private readonly onSpent: ((micros: number, servedBy: string) => void) | undefined;
 
-  constructor(opts: { inner: Model; ledger: SpendLedger; pot: string; period: () => string; capMicros: () => number; onSpent?: (micros: number, servedBy: string) => void }) {
+  /** Asked before every call, after the reservation's check (the switch, read again between a turn's rounds): false throws `SpendClosed`. */
+  private readonly open: (() => boolean) | undefined;
+
+  constructor(opts: { inner: Model; ledger: SpendLedger; pot: string; period: () => string; capMicros: () => number; open?: () => boolean; onSpent?: (micros: number, servedBy: string) => void }) {
     this.inner = opts.inner;
+    this.open = opts.open;
     this.name = `metered(${opts.inner.name})`;
     this.ledger = opts.ledger;
     this.pot = opts.pot;
@@ -112,6 +127,7 @@ export class MeteredModel implements Model {
   }
 
   async create(req: ModelRequest): Promise<ModelResponse> {
+    if (this.open !== undefined && !this.open()) throw new SpendClosed();
     const period = this.period();
     const held = worstCaseMicros(req.model, estimateInputTokens(req), req.maxTokens);
     if (!this.ledger.reserve(this.pot, period, held, this.capMicros())) throw new OverCap();
@@ -119,10 +135,8 @@ export class MeteredModel implements Model {
     try {
       res = await this.inner.create(req);
     } catch (err) {
-      // A call that failed before an answer is released, not spent. (A call the API billed and
-      // then failed to return is the rare case this under-counts; the workspace's own limit is
-      // the second guard.)
-      this.ledger.settle(this.pot, period, held, 0, false);
+      // Spent at its worst case: a call cut off by a timeout or a dropped connection may have been billed in full.
+      this.ledger.settle(this.pot, period, held, held, true);
       throw err;
     }
     // Priced as the model that ANSWERED: a server-side fallback bills at its own rates.

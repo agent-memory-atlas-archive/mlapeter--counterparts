@@ -138,7 +138,7 @@ export function demoEnv(env: Record<string, string | undefined>): { options: Dem
   if (good.length !== rawOrigins.length) warnings.push("HOSTED_DEMO_ORIGINS has an entry that isn't an origin (scheme://host[:port], no path); it is left out");
   const origins = good.length === 0 ? [DEMO_SITE_ORIGIN] : good;
   return {
-    options: { model: keySet ? new AnthropicModel({ apiKey: key, timeoutMs: DEMO_CALL_TIMEOUT_MS, maxRetries: 1 }) : null, origins, ...(env["HOSTED_DEMO"] === "off" ? { off: true } : {}) },
+    options: { model: keySet ? new AnthropicModel({ apiKey: key, timeoutMs: DEMO_CALL_TIMEOUT_MS, maxRetries: 0, serverFallback: false }) : null, origins, ...(env["HOSTED_DEMO"] === "off" ? { off: true } : {}) },
     keySet,
     warnings,
   };
@@ -588,6 +588,7 @@ export function eventLine(name: string, store: string, detail?: string): string 
   // DEMO D1: the demo's own, names only (never a visitor, an address or words).
   if (name === "demo.cap") return `[hosted] ${name}: the /try/ demo reached today's spend cap and rests until 00:00 UTC (main.ts demo)\n`;
   if (name === "demo.alert.failed") return `[hosted] ${name}: the demo's cap email to HOSTED_ALERT_EMAIL didn't send; the next cap hit tries again\n`;
+  if (name === "demo.disk-low") return `[hosted] ${name}: the /try/ demo refused a new visitor, the data volume has under 1 GB free\n`;
   if (name === "demo.erased" || name === "demo.erase.failed") return `[hosted] ${name}\n`;
   if (name === "alert.failed") return `[hosted] ${name} which=${store}: an alert to HOSTED_ALERT_EMAIL didn't send; the next check (ten minutes) tries again\n`;
   // `storeTag=` is `storeTag` (SHA-256, the restore CLI's tag); `store=` is server.ts's per-process HMAC tag.

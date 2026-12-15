@@ -1512,9 +1512,23 @@ before EM1 deploys.
   in-process, so `Demo#engine` refuses a `remember` once the store's bytes pass the limit. The limit is 8 MB, not the
   plan's 2 MB, because the count includes the WAL: 0.6 MB after one turn and 1.6 MB after twelve remembers (test,
   printed), before SQLite folds the WAL back at about 4 MB.
-- **Disk, bounded by spend in practice.** 300 new visitors a day for 14 days at about 1.5 MB is about 6 GB, more than
-  the 4.6 GB volume. But a visitor is only made on a message the spend cap allows, and at Sonnet about $0.25 a
-  visitor, $5 makes about 20 (Haiku after 80%, perhaps 50 to 100 more). The storage alert at 70% is the backstop.
+- **Disk.** A store per visitor at about 1.5 MB, kept 14 days. The review (#1002) found the first round's claim that
+  spend bounds it was wrong: a visitor who sends one cheap message makes a whole store, so a script could make the
+  daily cap's worth of stores for cents. Now: 100 new visitors a day (14 days: about 2 GB at most), none while the
+  volume has under 1 GB free (`DEMO_MIN_FREE_BYTES`, `statfs` as the alerts read it), and a store only after a first
+  call's worth of spend is reserved (so a day at its cap makes none). The storage alert at 70% still stands behind it.
+- **Erase and a turn never overlap.** A visitor is held `busy` through a turn and through an erase: "Erase this now"
+  answers 409 (still answering) during a turn, and the sweep leaves them to the next tick. Every store call also checks,
+  before the open and again in the store's queue, that the store is still that visitor's live demo store: a forgotten
+  visitor's store id is unknown to the accounts, and the tenants would make an unknown store anew. After an erase the
+  demo file's WAL is folded and truncated.
+- **14 days is real.** The sweep deletes every line older than 14 days whatever the visitor's last message says (a
+  visitor who comes back every 13 days keeps a store, never an older transcript), and lines or kept rows whose visitor
+  row is gone.
+- **For D3 (the site):** render `reply`, `opener`, `lines[].text` and `kept[].text` as TEXT (textContent), never as
+  HTML or Markdown, and make no links of them. A model's reply and a visitor's own words are untrusted.
+- **The site's origin.** counterparts.ai serves the site; www.counterparts.ai answers 308 to it (checked 12-15), so
+  `https://counterparts.ai` is the one origin the demo needs.
 - **Session life.** The engine lets a chat's session go quiet 4 hours after its last tool call. The demo wakes a
   conversation again 3 hours after its wake or its last call (`DEMO_SESSION_FRESH_MS`); a remember 5 hours and a
   day later still lands (test).

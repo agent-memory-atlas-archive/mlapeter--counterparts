@@ -1178,7 +1178,9 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   days after their last message (the app's timer, `Demo#sweep`) or at once (`POST /demo/erase`), through the
   account's delete path (`deleteAccount`), and their rows go with them.
 - **Spend fails closed.** Each model call reserves its worst case against the day's cap (`spend.ts`, pot `demo`,
-  the UTC day, in the control database) before it is sent, and settles to the real usage after. The turn's model
+  the UTC day, in the control database) before it is sent, and settles to the real usage after; a call that throws
+  is settled at its whole reservation, and the demo's model never retries by itself. The switch is asked again
+  before every call (`SpendClosed`). A new visitor's store is made only after a first call's worth is held. The turn's model
   is chosen once at its start: Sonnet 5.5 below `DEMO_SWITCH_SHARE` (80%) of the cap, Haiku 5.5 from there. At
   the cap the demo answers "resting" and sends one email a day. The switch (`settings` row `demo`, `main.ts demo`)
   is read on every request, and an unreadable row reads as off.
@@ -1186,10 +1188,14 @@ process, behind our own accounts and OAuth: one person, one store, one door at `
   store for one call. Caps, cookie, kind and chat text all live in `demo.ts`, so a later product (a resident) can
   use the loop as it is. The key is passed to `AnthropicModel` explicitly (`DEMO_ANTHROPIC_API_KEY`), never through
   the zero-argument client.
-- **The bot guard.** No visitor is made without a solved puzzle from `/demo/challenge`: HMAC-signed, used once, at
-  least `DEMO_MIN_SOLVE_MS` old, 16 zero bits. Every POST must carry one of the demo's origins. There is also a
-  honeypot field, per-address caps (the address is hashed under a per-process salt and kept in memory) and a daily
-  cap on new visitors.
+- **The bot guard.** No visitor is made without a solved puzzle from `/demo/challenge`: HMAC-signed, two parts,
+  used once by its body, at least `DEMO_MIN_SOLVE_MS` old, 16 zero bits. Every POST must carry one of the demo's
+  origins. There is also a honeypot field. These stop browsers and lazy scripts, not a script written for the demo:
+  the bounds are the per-address caps (hashed under a per-process salt, in memory; IPv6 by /64), the daily cap on new
+  visitors, the free-disk floor and the dollar cap.
+- **An erased visitor's store is never made again.** Erase and a turn are exclusive (`busy`), and every store call
+  checks the store is still the visitor's live demo store before it opens it (`DemoGone`). Lines older than 14 days go
+  whatever the visitor's last message says.
 
 ## What it drops, for now
 

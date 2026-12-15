@@ -128,7 +128,9 @@ export async function runTurn(input: TurnInput): Promise<TurnResult> {
     });
     usage = addUsage(usage, res.usage);
     const said = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
-    if (said.length > 0) text = said;
+    // The last message only, as `TurnResult.text` says: words before a tool call are never shown, even when the
+    // last message has none (the frame then says its own fixed line).
+    text = said;
     const uses = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
     if (res.stopReason !== "tool_use" || uses.length === 0) return { text, calls, usage, ended: res.stopReason ?? "end_turn" };
     // The whole content goes back unchanged (thinking blocks included), then every result in one user message.

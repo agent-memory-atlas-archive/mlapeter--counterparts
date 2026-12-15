@@ -27,12 +27,13 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { openDb } from "../../src/core/store/db.js";
 import { createApp } from "../src/app.js";
 import type { App, AppOptions } from "../src/app.js";
-import { DEMO_CAPS, DEMO_FALLBACK_MODEL, DEMO_PRIMARY_MODEL, DEMO_WORDS, solveProof } from "../src/demo.js";
+import { DEMO_CAPS, DEMO_FALLBACK_MODEL, addressBucket, DEMO_PRIMARY_MODEL, DEMO_WORDS, solveProof } from "../src/demo.js";
 import type { DemoOptions } from "../src/demo.js";
 import { memoryMailer, memoryObjectStore } from "../src/egress.js";
 import { funnelCommand } from "../src/funnel.js";
 import { EnvKeyWrapper } from "../src/keys.js";
-import { AnthropicModel, ScriptedModel } from "../src/model.js";
+import { AnthropicModel, ScriptedModel, estimateInputTokens, worstCaseMicros } from "../src/model.js";
+import { MeteredModel, OverCap } from "../src/spend.js";
 import type { ModelRequest } from "../src/model.js";
 import { storeBytes } from "../src/limits.js";
 import { mailCommand } from "../src/mail.js";
@@ -522,7 +523,7 @@ describe("the demo over time and at its edges (DEMO D1)", () => {
   });
 
   test("per address: three new visitors a day; in all: the day's new-visitor cap", async () => {
-    const r = await rig({ demo: { caps: { newVisitorsPerDay: 4 } } });
+    const r = await rig({ demo: { caps: { newVisitorsPerDay: 4, newVisitorsPerIp: 3 } } });
     for (let i = 0; i < 3; i++) {
       r.model.push(() => ({ text: "Hi." }));
       assert.equal((await new Visitor(r).say("hello")).status, 200);
@@ -562,6 +563,244 @@ describe("the demo over time and at its edges (DEMO D1)", () => {
     assert.equal(r.mail.sent.filter((m) => /spot/i.test(m.subject)).length, 0, "no spots alert");
     assert.equal(accounts.spots().people, 0);
     assert.equal(mailNow(), mailBefore);
+  });
+});
+
+/**
+ * A model whose calls wait while the test holds it (`hold()` returns the release, and a promise that a call is waiting),
+ * then answer by `then`; no network.
+ */
+function gatedModel(then: (req: ModelRequest, n: number) => Promise<{ text?: string; tool?: { name: string; input: Record<string, unknown> } }>): {
+  model: ScriptedModel;
+  hold: () => { waiting: Promise<void>; release: () => void };
+  calls: ModelRequest[];
+} {
+  let gate: Promise<void> = Promise.resolve();
+  let onWait: () => void = () => undefined;
+  const calls: ModelRequest[] = [];
+  const model = {
+    name: "gated",
+    async create(req: ModelRequest) {
+      calls.push(req);
+      const n = calls.length;
+      onWait();
+      await gate;
+      const out = await then(req, n);
+      const content: unknown[] = [];
+      if (out.text !== undefined) content.push({ type: "text", text: out.text, citations: null });
+      if (out.tool !== undefined) content.push({ type: "tool_use", id: `toolu_g_${String(n)}`, name: out.tool.name, input: out.tool.input });
+      return { content: content as never, stopReason: out.tool !== undefined ? "tool_use" : "end_turn", usage: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, calls: 1 } };
+    },
+  };
+  const hold = (): { waiting: Promise<void>; release: () => void } => {
+    let release: () => void = () => undefined;
+    gate = new Promise<void>((res) => {
+      release = res;
+    });
+    const waiting = new Promise<void>((res) => {
+      onWait = res;
+    });
+    return { waiting, release };
+  };
+  return { model: model as unknown as ScriptedModel, hold, calls };
+}
+
+const backupOpts = (objects: ReturnType<typeof memoryObjectStore>): Partial<AppOptions> => ({
+  backup: {
+    wrapper: new EnvKeyWrapper(new Map([["v1", randomBytes(32)]]), "v1"),
+    sealer: RECOVERY.sealer,
+    objects,
+    bucket: "bkt",
+    endpoint: "https://acct.r2.cloudflarestorage.com",
+    sidecar: { reload: () => undefined, stop: async () => undefined },
+  },
+});
+
+describe("the #1002 review's fix round (DEMO D1)", () => {
+  test("erase mid-turn: refused while it answers (the sweep waits too), the turn ends cleanly, then the erase leaves nothing and makes nothing", async () => {
+    const objects = memoryObjectStore();
+    const g = gatedModel(async (req) => (typeof req.messages.at(-1)?.content === "string" && /cello/.test(req.messages.at(-1)!.content as string) ? { tool: { name: "remember", input: { text: "They play the cello in a community orchestra on Thursday evenings.", about: "owner" } } } : { text: "Lovely." }));
+    const r = await rig({ model: g.model, app: backupOpts(objects) });
+    const v = new Visitor(r);
+    assert.equal((await v.say("Hello there.")).status, 200);
+    const personId = r.app.accounts.peopleOfKind("demo")[0]!.personId;
+    const storeId = r.app.accounts.person(personId)!.storeId!;
+    // A second turn, held mid-way.
+    const held = g.hold();
+    const turn = v.say("I play the cello.", false);
+    await held.waiting;
+    const refused = await v.go("/demo/erase", { method: "POST", body: {} });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body["reply"], DEMO_WORDS.busy);
+    assert.ok(v.cookie !== null, "the cookie stays when the erase is refused");
+    // The sweep, 15 days on, leaves a visitor that is still answering.
+    r.clock.at += 15 * 24 * 60 * 60 * 1000;
+    assert.equal(await r.app.demo!.sweep(), 0);
+    r.clock.at -= 15 * 24 * 60 * 60 * 1000;
+    held.release();
+    const done = await turn;
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal(done.body["reply"], "Lovely.");
+    assert.equal((done.body["kept"] as unknown[]).length, 1);
+    // Now the erase: nothing left behind, nothing made.
+    const erased = await v.go("/demo/erase", { method: "POST", body: {} });
+    assert.equal(erased.body["erased"], true);
+    assert.equal(existsSync(tenantDir(join(tmp.root, "data", "tenants"), storeId)), false);
+    assert.equal(r.app.accounts.peopleOfKind("demo").length, 0);
+    assert.equal(r.app.keys!.wrapped(storeId), null);
+    assert.ok(![...objects.objects.keys()].some((k) => k.includes(storeId)));
+    const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+    for (const t of ["visitors", "lines", "kept"]) assert.equal(db.get<{ n: number }>(`SELECT count(*) AS n FROM ${t}`)?.n, 0, t);
+    db.close();
+  });
+
+  test("a store erased behind a turn's back: the turn ends 'gone', and no call makes the store again", async () => {
+    const objects = memoryObjectStore();
+    let erase: (() => Promise<void>) | null = null;
+    const g = gatedModel(async (_req, n) => {
+      if (n === 1) {
+        await erase!();
+        return { tool: { name: "remember", input: { text: "They collect stamps from small island nations, mostly from the 1950s.", about: "owner" } } };
+      }
+      return { text: "Stamps!" };
+    });
+    const r = await rig({ model: g.model, app: backupOpts(objects) });
+    const v = new Visitor(r);
+    let storeId = "";
+    erase = async (): Promise<void> => {
+      const personId = r.app.accounts.peopleOfKind("demo")[0]!.personId;
+      storeId = r.app.accounts.person(personId)!.storeId!;
+      await r.app.deleteAccount(personId);
+      r.app.accounts.forgetDemo(personId);
+    };
+    const turn = await v.say("I collect stamps.");
+    assert.equal(turn.status, 410, JSON.stringify(turn.body));
+    assert.equal(turn.body["reply"], DEMO_WORDS.gone);
+    assert.equal(existsSync(tenantDir(join(tmp.root, "data", "tenants"), storeId)), false, "the store was not made again");
+    assert.equal(r.app.keys!.wrapped(storeId), null);
+    assert.equal(r.app.accounts.peopleOfKind("demo").length, 0);
+    await r.app.demo!.sweep();
+    const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+    for (const t of ["visitors", "lines", "kept"]) assert.equal(db.get<{ n: number }>(`SELECT count(*) AS n FROM ${t}`)?.n, 0, t);
+    db.close();
+  });
+
+  test("fourteen days is real: a visitor who comes back every 13 days keeps no line older than 14 days", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    const day = 24 * 60 * 60 * 1000;
+    for (const [i, word] of ["first", "second", "third"].entries()) {
+      if (i > 0) {
+        r.clock.at += 13 * day;
+        r.storeClock.at += 13 * day;
+      }
+      r.model.push(() => ({ text: "Hi." }));
+      assert.equal((await v.say(`the ${word} visit`, i === 0)).status, 200);
+      await r.app.demo!.sweep();
+    }
+    const db = openDb(join(tmp.root, "data", "demo", "demo.sqlite"));
+    const texts = db.all<{ text: string }>("SELECT text FROM lines WHERE role = 'user'").map((l) => l.text);
+    db.close();
+    assert.deepEqual(texts.sort(), ["the second visit", "the third visit"]);
+    assert.equal(r.app.accounts.peopleOfKind("demo").length, 1, "the visitor and their store stay");
+  });
+
+  test("the cap is honest: concurrent reservations never pass it, and a call that throws after billing counts in full", async () => {
+    const r = await rig();
+    const accounts = r.app.accounts;
+    const day = "2026-12-15";
+    let calls = 0;
+    const slow = { name: "slow", async create() {
+      calls += 1;
+      await new Promise((res) => setTimeout(res, 30));
+      return { content: [{ type: "text", text: "ok", citations: null }] as never, stopReason: "end_turn", usage: { input: 10, output: 1, cacheRead: 0, cacheWrite: 0, calls: 1 } };
+    } };
+    const req: ModelRequest = { model: "claude-haiku-5-5", effort: "low", system: [{ text: "x", cache: false }], tools: [], messages: [{ role: "user", content: "y" }], maxTokens: 1000 };
+    const held = worstCaseMicros("claude-haiku-5-5", estimateInputTokens(req), 1000);
+    const metered = new MeteredModel({ inner: slow, ledger: accounts.spend, pot: "t", period: () => day, capMicros: () => held * 2 + 1 });
+    const results = await Promise.allSettled(Array.from({ length: 6 }, () => metered.create(req)));
+    assert.equal(results.filter((x) => x.status === "fulfilled").length, 2);
+    assert.ok(results.filter((x) => x.status === "rejected").every((x) => (x as PromiseRejectedResult).reason instanceof OverCap));
+    assert.equal(calls, 2, "a refused reservation sends nothing");
+    assert.ok(accounts.spend.committed("t", day) <= held * 2 + 1);
+    // A call that throws (a timeout, a dropped connection) is spent at its whole reservation.
+    const failing = new MeteredModel({ inner: { name: "boom", create: () => Promise.reject(new Error("socket hang up")) }, ledger: accounts.spend, pot: "u", period: () => day, capMicros: () => 1e9 });
+    await assert.rejects(failing.create(req));
+    assert.deepEqual({ ...accounts.spend.row("u", day) }, { spent: held, reserved: 0, calls: 1 });
+  });
+
+  test("at the cap no new visitor or store is made; the off switch stops a turn between its rounds", async () => {
+    const r = await rig();
+    const accounts = r.app.accounts;
+    accounts.setDemoSwitch({ capCents: 100 });
+    accounts.spend.settle("demo", "2026-12-15", 0, 999_990, true);
+    const resting = await new Visitor(r).say("hello");
+    assert.equal(resting.status, 503);
+    assert.equal(accounts.peopleOfKind("demo").length, 0, "no store at the cap");
+    // A new day; the switch turned off by the first round's tool call.
+    r.clock.at += 24 * 60 * 60 * 1000;
+    r.model.push(() => {
+      accounts.setDemoSwitch({ on: false });
+      return { tool: { name: "recall", input: { question: "anything", mode: "facts" } } };
+    });
+    const before = r.model.requests.length;
+    const off = await new Visitor(r).say("hello");
+    assert.equal(off.status, 503);
+    assert.equal(off.body["state"], "off");
+    assert.equal(r.model.requests.length, before + 1, "no second round was sent");
+  });
+
+  test("new visitors wait while the volume is nearly full", async () => {
+    const r = await rig({ demo: { freeBytes: () => 500 * 1024 * 1024 } });
+    const full = await new Visitor(r).say("hello");
+    assert.equal(full.status, 429);
+    assert.equal(full.body["reply"], DEMO_WORDS.full);
+    assert.equal(r.app.accounts.peopleOfKind("demo").length, 0);
+  });
+
+  test("the proof: a token of three parts, and the same body with its MAC spelled again, are refused", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    const { token, nonce } = await v.proof();
+    assert.equal((await v.go("/demo/turn", { method: "POST", body: { text: "hi", proof: { token: `${token}.x`, nonce } } })).status, 403);
+    r.model.push(() => ({ text: "Hi." }));
+    assert.equal((await v.go("/demo/turn", { method: "POST", body: { text: "hi", proof: { token, nonce } } })).status, 200);
+    const [body, mac] = token.split(".");
+    const again = new Visitor(r);
+    assert.equal((await again.go("/demo/turn", { method: "POST", body: { text: "hi", proof: { token: `${body!}.${mac!}=`, nonce } } })).status, 403);
+  });
+
+  test("per-address caps count an IPv6 address by its /64", () => {
+    assert.equal(addressBucket("2001:db8:1:2:aaaa:bbbb:cccc:dddd"), addressBucket("2001:0db8:0001:0002::1"));
+    assert.notEqual(addressBucket("2001:db8:1:2::1"), addressBucket("2001:db8:1:3::1"));
+    assert.equal(addressBucket("::ffff:203.0.113.9"), "203.0.113.9");
+    assert.equal(addressBucket("203.0.113.9"), "203.0.113.9");
+  });
+
+  test("the demo's model never asks for the server-side fallback: a refusal gets the demo's own line", async () => {
+    const used: string[] = [];
+    const answer = { content: [{ type: "text", text: "hi" }], stop_reason: "end_turn", model: "claude-sonnet-5-5", usage: { input_tokens: 1, output_tokens: 1 } };
+    const client = { messages: { create: async () => (used.push("messages"), answer) }, beta: { messages: { create: async () => (used.push("beta"), answer) } } };
+    const req: ModelRequest = { model: "claude-sonnet-5-5", effort: "low", system: [{ text: "x", cache: false }], tools: [], messages: [{ role: "user", content: "y" }], maxTokens: 100 };
+    await new AnthropicModel({ apiKey: "unused", client: client as never, serverFallback: false }).create(req);
+    await new AnthropicModel({ apiKey: "unused", client: client as never }).create(req);
+    assert.deepEqual(used, ["messages", "beta"]);
+  });
+
+  test("a demo cookie opens nothing else: /mcp, /account and OAuth's authorize refuse it", async () => {
+    const r = await rig();
+    const v = new Visitor(r);
+    r.model.push(() => ({ text: "Hi." }));
+    assert.equal((await v.say("hello")).status, 200);
+    const headers = { cookie: v.cookie! };
+    const mcp = await fetch(`${r.base}/mcp`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+    assert.equal(mcp.status, 401);
+    const account = await fetch(`${r.base}/account`, { headers, redirect: "manual" });
+    assert.notEqual(account.status, 200);
+    assert.match(account.headers.get("location") ?? "", /login/);
+    const authorize = await fetch(`${r.base}/oauth/authorize?client_id=nobody&response_type=code&redirect_uri=https%3A%2F%2Fexample.test%2Fcb&code_challenge=abc&code_challenge_method=S256`, { headers, redirect: "manual" });
+    assert.notEqual(authorize.status, 200);
+    assert.doesNotMatch(await authorize.text(), /Allow/);
   });
 });
 

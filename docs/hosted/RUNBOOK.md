@@ -402,14 +402,23 @@ each takes effect at the next request, no restart):
 
 **How the money works:** replies are Claude Sonnet 5.5 until the day's spend (spent plus calls still out) reaches 80% of
 the cap, then Claude Haiku 5.5. Every model call reserves its worst case before it is sent and settles to the real
-cost after, so the cap can't be passed. At the cap the demo rests until 00:00 UTC and the page says so with the
-sign-up link; one email a day goes to `HOSTED_ALERT_EMAIL` (logged `[hosted] demo.cap`). One small Haiku call per
+cost after; a call that fails (a timeout, a dropped connection) is counted at its whole worst case, and the demo's
+model never retries by itself. So the day's spend stays under the cap, short of a worst case estimated too low (the
+input is counted at three characters a token; a message is at most 600). A new visitor's store is made only after a
+first call's worth is reserved, so a day at its cap makes no stores. The switch is read again before every call,
+between a turn's rounds too. Server-side model fallbacks are off: a refused reply gets the demo's own line. At the cap
+the demo rests until 00:00 UTC and the page says so with the sign-up link; one email a day goes to `HOSTED_ALERT_EMAIL` (logged `[hosted] demo.cap`). One small Haiku call per
 message checks for crisis words and shows help lines; it is in the same ledger.
 
 **Limits** (loose; tighten only on a real problem): 12 messages and 3 new conversations per visitor a UTC day, 600
-characters a message, 3 new visitors and 40 messages per network address in 24 hours, 300 new visitors a day in
-all, 8 MB a demo store (its WAL counts, as on `/mcp`). No visitor is made without a solved proof-of-work puzzle from `/demo/challenge`, and every
-POST must come from one of `HOSTED_DEMO_ORIGINS`.
+characters a message, 10 new visitors and 40 messages per network address in 24 hours (an IPv6 address counts by its
+/64), 100 new visitors a day in all, none while the volume has under 1 GB free (logged `demo.disk-low`), 8 MB a demo
+store (its WAL counts, as on `/mcp`).
+
+**What the bot guard is, plainly:** the proof-of-work puzzle, the Origin check and the honeypot stop browsers and lazy
+scripts. A script written for this demo solves the puzzle and sets any Origin it likes. What actually bounds abuse is
+the per-address caps, the daily cap on new visitors and the daily dollar cap (plus the Console workspace's monthly
+limit). If bots show up in the counts (`demo`), lower the caps or turn it off; Turnstile is the plan's next step.
 
 **Walking it locally** with the site: run the server with `PUBLIC_ORIGIN=http://localhost:8080`, `MAIL=log`,
 `BACKUPS=off`, `HOSTED_DEMO_ORIGINS=http://localhost:3000` (the site's dev origin) and a key in

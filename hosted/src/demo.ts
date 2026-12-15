@@ -30,7 +30,8 @@
  * fraction of a second in a browser). A later message rides the cookie a solved puzzle
  * minted. Beside it: an Origin check on every POST, a honeypot field, per-address caps
  * (the address hashed under a per-process salt, held in memory only) and a daily cap on
- * new visitors. No third-party CAPTCHA.
+ * new visitors. No third-party CAPTCHA. Plainly: this stops browsers and lazy scripts, not a script
+ * written for the demo; what bounds abuse is the per-address and daily caps, the free-disk floor and the dollars.
  *
  * SPEND: every model call is reserved before and settled after against the day's cap
  * (`spend.ts`, pot `demo`, the UTC day). The turn's model is chosen once, at its start:
@@ -61,13 +62,15 @@ import type { Db } from "../../src/core/store/db.js";
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import { storeBytes } from "./limits.js";
+import { estimateInputTokens, worstCaseMicros } from "./model.js";
 import type { Model, ModelResponse } from "./model.js";
 import { parseSafetyAnswer, safetyPrompt } from "./crisis.js";
 import type { Verdict } from "./crisis.js";
-import { MeteredModel, OverCap } from "./spend.js";
+import { volumeUsage } from "./alerts.js";
+import { MeteredModel, OverCap, SpendClosed } from "./spend.js";
 import { StoreLocked, tenantDir } from "./tenants.js";
 import type { Tenants } from "./tenants.js";
-import { runTurn } from "./turn.js";
+import { engineTools, runTurn } from "./turn.js";
 import type { TurnResult } from "./turn.js";
 import { RateLimit, clientIp, cookie, parseCookies } from "./web.js";
 
@@ -98,9 +101,9 @@ export const DEMO_CAPS: DemoCaps = {
   messagesPerDay: 12,
   messageChars: 600,
   newPerDay: 3,
-  newVisitorsPerIp: 3,
+  newVisitorsPerIp: 10,
   messagesPerIp: 40,
-  newVisitorsPerDay: 300,
+  newVisitorsPerDay: 100,
   quotaBytes: 8 * 1024 * 1024,
 };
 
@@ -139,7 +142,7 @@ export const DEMO_MIN_SOLVE_MS = 1000;
 export const DEMO_CHALLENGE_TTL_MS = 10 * 60 * 1000;
 /** The site's origin, the one browser origin the demo answers by default. */
 export const DEMO_SITE_ORIGIN = "https://counterparts.ai";
-/** Each model call's own clock (one retry), so a stuck call can't hold a visitor's turn for the SDK's 10 minutes. */
+/** Each model call's own clock (no retry: one reservation covers one request), so a stuck call can't hold a visitor's turn for the SDK's 10 minutes. */
 export const DEMO_CALL_TIMEOUT_MS = 60_000;
 /** The crisis check's clock. */
 export const DEMO_SAFETY_TIMEOUT_MS = 3000;
@@ -157,7 +160,8 @@ export const DEMO_WORDS = {
   limitVisitor: "That's the demo's limit for today. Your counterpart remembers this conversation; come back tomorrow, or make your own now.",
   limitAddress: "That's the demo's limit for today from this network. Come back tomorrow, or make your own now.",
   newLimit: "That's enough new conversations for today. Come back tomorrow and see what it kept.",
-  busy: "Still answering your last message.",
+  busy: "Still answering your last message. Try again in a moment.",
+  gone: "This demo conversation was erased.",
   proof: "Your browser didn't finish the check that keeps bots out. Reload the page and try again.",
   full: "Today's demo places are taken. Come back tomorrow, or make your own counterpart now.",
   tooLong: "That's longer than the demo takes. Try something shorter.",
@@ -284,6 +288,8 @@ export interface DemoOptions {
   readonly powBits?: number;
   readonly minSolveMs?: number;
   readonly safetyTimeoutMs?: number;
+  /** Free bytes on the data volume, or null when it can't be read (tests hand in their own). Default: `statfs` of the data root. */
+  readonly freeBytes?: () => number | null;
 }
 
 export interface DemoDeps {
@@ -304,10 +310,39 @@ export interface DemoDeps {
   readonly onError?: (err: unknown) => void;
 }
 
+/** New visitors are refused while the data volume has less than this free (the #1002 review: a store per visitor is disk). */
+export const DEMO_MIN_FREE_BYTES = 1024 * 1024 * 1024;
+
+/**
+ * A turn's store is no longer this visitor's (erased, or erasing): the turn ends, and no call reaches the store,
+ * so an erased store is never made again by a late call.
+ */
+export class DemoGone extends Error {
+  constructor() {
+    super("demo visitor erased");
+    this.name = "DemoGone";
+  }
+}
+
+/** The address a per-address cap counts: an IPv4 address as it is, an IPv6 one by its /64 (one household's or one host's block). */
+export function addressBucket(ip: string): string {
+  const v = ip.startsWith("::ffff:") && ip.includes(".") ? ip.slice(7) : ip;
+  if (!v.includes(":")) return v;
+  // Expand "::" so the first four groups are the /64.
+  const [head = "", tail = ""] = v.split("::");
+  const h = head === "" ? [] : head.split(":");
+  const t = v.includes("::") ? (tail === "" ? [] : tail.split(":")) : [];
+  const groups = v.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h;
+  return `${groups
+    .slice(0, 4)
+    .map((g) => (g.replace(/^0+/, "") || "0").toLowerCase())
+    .join(":")}::/64`;
+}
+
 export type DemoState = "on" | "off" | "resting";
 
 /** What the demo tells the log: the day's cap reached, its email failed, a visitor erased or not. Names only. */
-export type DemoEvent = "demo.cap" | "demo.alert.failed" | "demo.erased" | "demo.erase.failed";
+export type DemoEvent = "demo.cap" | "demo.alert.failed" | "demo.erased" | "demo.erase.failed" | "demo.disk-low";
 
 /** The UTC day of `ms`, `YYYY-MM-DD`. */
 export function utcDay(ms: number): string {
@@ -407,6 +442,8 @@ export class Demo {
             pot: POT,
             period: () => utcDay(this.now()),
             capMicros: () => deps.accounts.demoSwitch().capCents * 10_000,
+            // The switch read again before EVERY call, between a turn's rounds too: `demo off` stops a turn mid-way.
+            open: () => opts.off !== true && deps.accounts.demoSwitch().on,
             // Plan §7: the day's dollars and calls by model, counts only, so day one can check $ per visitor.
             onSpent: (micros, servedBy) => {
               this.count("spent-micros", micros);
@@ -492,8 +529,10 @@ export class Demo {
     if (proof === null || typeof proof !== "object") return false;
     const { token, nonce } = proof as { token?: unknown; nonce?: unknown };
     if (typeof token !== "string" || typeof nonce !== "string" || token.length > 400 || nonce.length > 40) return false;
-    const [body, mac] = token.split(".");
-    if (body === undefined || mac === undefined) return false;
+    const parts = token.split(".");
+    if (parts.length !== 2) return false;
+    const [body, mac] = parts as [string, string];
+    if (body.length === 0 || mac.length === 0) return false;
     const want = createHmac("sha256", this.key).update(body).digest();
     let got: Buffer;
     try {
@@ -511,15 +550,16 @@ export class Demo {
     if (typeof claim.t !== "number" || typeof claim.b !== "number") return false;
     const age = this.now() - claim.t;
     if (age < (this.opts.minSolveMs ?? DEMO_MIN_SOLVE_MS) || age > DEMO_CHALLENGE_TTL_MS) return false;
-    if (this.usedTokens.has(token)) return false;
+    // Used once, by its signed BODY: the same body with another spelling of its MAC is the same token.
+    if (this.usedTokens.has(body)) return false;
     if (!proofHolds(token, nonce, claim.b)) return false;
-    this.usedTokens.set(token, claim.t);
+    this.usedTokens.set(body, claim.t);
     if (this.usedTokens.size > 1000) for (const [k, t] of this.usedTokens) if (this.now() - t > DEMO_CHALLENGE_TTL_MS) this.usedTokens.delete(k);
     return true;
   }
 
   private ipKey(req: IncomingMessage): string {
-    return sha256hex(`${this.ipSalt}:${clientIp(req, this.deps.trustProxy ?? 0)}`);
+    return sha256hex(`${this.ipSalt}:${addressBucket(clientIp(req, this.deps.trustProxy ?? 0))}`);
   }
 
   // ── visitors ──────────────────────────────────────────────────────────────
@@ -589,9 +629,23 @@ export class Demo {
   // ── the store, one call at a time ─────────────────────────────────────────
 
   /** One engine call in the visitor's store, held for this call only. A write past the store's size limit is refused, as the `/mcp` door refuses one. */
+  /**
+   * Is this store still this visitor's live demo store? Asked before every open and again inside the store's queue:
+   * an erased visitor's store id is unknown to the accounts (its rows are forgotten), and the tenants would make an
+   * unknown store anew, with a starter, a worker and (for an ordinary account) a backup key.
+   */
+  private live(v: VisitorRow): boolean {
+    const a = this.deps.accounts;
+    if (a.kindOf(v.person_id) !== "demo") return false;
+    const p = a.person(v.person_id);
+    return p !== null && p.state === "active" && p.storeId === v.store_id;
+  }
+
   private engine(v: VisitorRow, name: string, args: Record<string, unknown>): Promise<unknown> {
+    if (!this.live(v)) return Promise.reject(new DemoGone());
     return this.deps.tenants.withTenant(v.store_id, {}, (t, server) =>
       t.serial(async () => {
+        if (!this.live(v)) throw new DemoGone();
         if (name === "remember" && storeBytes(tenantDir(this.deps.tenants.root, v.store_id)) >= this.caps.quotaBytes) {
           return { content: [{ type: "text", text: "This demo memory is full, so this was not saved. Recall still works." }], isError: true };
         }
@@ -612,8 +666,10 @@ export class Demo {
     // conversation and its lines stay, only the session and what it carries in are new.
     if (v.session !== null && v.wake !== null && v.session_at !== null && this.now() - v.session_at < DEMO_SESSION_FRESH_MS) return { session: v.session, wake: v.wake };
     const ids = this.kept(v.person_id).map((k) => k.id);
+    if (!this.live(v)) throw new DemoGone();
     const { session, wake } = await this.deps.tenants.withTenant(v.store_id, {}, (t, server) =>
       t.serial(async () => {
+        if (!this.live(v)) throw new DemoGone();
         const woke = (await server.call("wake", { night: true })) as { structuredContent?: { session?: unknown; wake?: unknown } };
         const session = woke.structuredContent?.session;
         const text = woke.structuredContent?.wake;
@@ -652,7 +708,7 @@ export class Demo {
       tools,
       call: (name, args) => this.engine(v, name, args),
       session,
-      fatal: (err) => err instanceof OverCap || err instanceof StoreLocked,
+      fatal: (err) => err instanceof OverCap || err instanceof SpendClosed || err instanceof StoreLocked || err instanceof DemoGone,
       system: [
         { text: DEMO_FRAME, cache: true },
         { text: demoWakeBlock(session, wake), cache: true },
@@ -798,15 +854,39 @@ export class Demo {
     if (text.length > this.caps.messageChars) return this.json(req, res, 400, { error: "too-long", reply: DEMO_WORDS.tooLong });
     const ip = this.ipKey(req);
     let v = this.visitorOf(req);
+    // A NEW VISITOR'S HOLD: before any person or store is made, one call's worst case is reserved against today's cap
+    // (released when the turn ends). A day at its cap makes no store: a store costs disk whether or not a reply follows.
+    let hold: { period: string; micros: number } | null = null;
     if (v === null) {
       if (!this.proofOk(body["proof"])) return this.json(req, res, 403, { error: "proof", reply: DEMO_WORDS.proof });
       if (this.deps.accounts.dayCounts.get(POT, utcDay(this.now()), "visitors") >= this.caps.newVisitorsPerDay) return this.json(req, res, 429, { error: "full", reply: DEMO_WORDS.full });
+      const free = this.freeBytes();
+      if (free !== null && free < DEMO_MIN_FREE_BYTES) {
+        this.event("demo.disk-low");
+        return this.json(req, res, 429, { error: "full", reply: DEMO_WORDS.full });
+      }
       if (!this.ipNew.take(ip)) return this.json(req, res, 429, { error: "limit-address", reply: DEMO_WORDS.limitAddress });
-      v = this.newVisitor(res);
+      const period = utcDay(this.now());
+      const micros = worstCaseMicros(this.modelForTurn(), estimateInputTokens({ system: [{ text: DEMO_FRAME, cache: true }], tools: engineTools(DEMO_TOOLS), messages: [{ role: "user", content: text }] }), DEMO_MAX_TOKENS);
+      if (!this.deps.accounts.spend.reserve(POT, period, micros, this.deps.accounts.demoSwitch().capCents * 10_000)) {
+        this.capped();
+        return this.json(req, res, 503, { state: "resting", reply: DEMO_WORDS.resting });
+      }
+      hold = { period, micros };
+      try {
+        v = this.newVisitor(res);
+      } catch (err) {
+        this.deps.accounts.spend.settle(POT, period, micros, 0, false);
+        throw err;
+      }
     }
-    if (this.busy.has(v.person_id)) return this.json(req, res, 429, { error: "busy", reply: DEMO_WORDS.busy });
-    if (v.day_messages >= this.caps.messagesPerDay) return this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.limitVisitor, left: this.left(v) });
-    if (!this.ipMessages.take(ip)) return this.json(req, res, 429, { error: "limit-address", reply: DEMO_WORDS.limitAddress });
+    const release = (): void => {
+      if (hold !== null) this.deps.accounts.spend.settle(POT, hold.period, hold.micros, 0, false);
+      hold = null;
+    };
+    if (this.busy.has(v.person_id)) return release(), this.json(req, res, 429, { error: "busy", reply: DEMO_WORDS.busy });
+    if (v.day_messages >= this.caps.messagesPerDay) return release(), this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.limitVisitor, left: this.left(v) });
+    if (!this.ipMessages.take(ip)) return release(), this.json(req, res, 429, { error: "limit-address", reply: DEMO_WORDS.limitAddress });
     this.busy.add(v.person_id);
     try {
       const before = this.lines(v).at(-1);
@@ -818,10 +898,14 @@ export class Demo {
         reply = result.ended === "refusal" ? DEMO_WORDS.refusal : result.text.length === 0 ? DEMO_WORDS.empty : result.text;
         if (result.ended === "refusal") this.count("refusals");
       } catch (err) {
-        if (!(err instanceof OverCap)) throw err;
-        this.capped();
         await check;
-        return this.json(req, res, 503, { state: "resting", reply: DEMO_WORDS.resting });
+        if (err instanceof OverCap) {
+          this.capped();
+          return this.json(req, res, 503, { state: "resting", reply: DEMO_WORDS.resting });
+        }
+        if (err instanceof SpendClosed) return this.json(req, res, 503, { state: "off", reply: DEMO_WORDS.off });
+        if (err instanceof DemoGone) return this.json(req, res, 410, { error: "gone", reply: DEMO_WORDS.gone });
+        throw err;
       }
       const verdict = await check;
       if (verdict === "risk") this.count("safety-risk");
@@ -855,8 +939,16 @@ export class Demo {
         helpSoft: verdict === "unsure",
       });
     } finally {
+      release();
       this.busy.delete(v.person_id);
     }
+  }
+
+  /** Free bytes on the data volume (`DemoOptions.freeBytes`, else `statfs`), or null when it can't be read. */
+  private freeBytes(): number | null {
+    if (this.opts.freeBytes !== undefined) return this.opts.freeBytes();
+    const u = volumeUsage(this.deps.dataRoot);
+    return u === null ? null : u.total - u.used;
   }
 
   private async newConversation(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -876,9 +968,13 @@ export class Demo {
         const result = await this.ask(fresh, DEMO_OPENED, ["recall"]);
         opener = result.ended === "refusal" || result.text.length === 0 ? "Hello again. How's your week going?" : result.text;
       } catch (err) {
-        if (!(err instanceof OverCap)) throw err;
-        this.capped();
-        return this.json(req, res, 503, { state: "resting", reply: DEMO_WORDS.resting });
+        if (err instanceof OverCap) {
+          this.capped();
+          return this.json(req, res, 503, { state: "resting", reply: DEMO_WORDS.resting });
+        }
+        if (err instanceof SpendClosed) return this.json(req, res, 503, { state: "off", reply: DEMO_WORDS.off });
+        if (err instanceof DemoGone) return this.json(req, res, 410, { error: "gone", reply: DEMO_WORDS.gone });
+        throw err;
       }
       this.addLine(fresh, "assistant", opener);
       this.slideCookie(req, res);
@@ -892,13 +988,34 @@ export class Demo {
     const v = this.visitorOf(req);
     const clear = cookie(this.cookieName, "", { secure: this.secure, maxAgeS: 0 });
     if (v === null) return this.json(req, res, 200, { erased: false }, { "Set-Cookie": clear });
-    await this.eraseVisitor(v.person_id);
+    // Never under a turn that is still answering: its calls would reach a store being erased.
+    if (!(await this.eraseVisitor(v.person_id))) return this.json(req, res, 409, { error: "busy", reply: DEMO_WORDS.busy });
     this.count("erased-now");
     this.json(req, res, 200, { erased: true }, { "Set-Cookie": clear });
   }
 
-  /** A visitor, erased: the account's delete path (the store, its handle, its rows), its tombstone forgotten, the chat text gone. */
-  private async eraseVisitor(personId: string): Promise<void> {
+  /**
+   * A visitor, erased: the account's delete path (the store, its handle, its rows), its tombstone forgotten, the chat
+   * text gone. False, and nothing done, while a turn of theirs is answering; the visitor is held busy meanwhile, so no
+   * turn starts during it. After it, the demo file's WAL is folded and truncated, so no erased words wait in it.
+   */
+  private async eraseVisitor(personId: string): Promise<boolean> {
+    if (this.busy.has(personId)) return false;
+    this.busy.add(personId);
+    try {
+      await this.eraseHeld(personId);
+    } finally {
+      this.busy.delete(personId);
+    }
+    try {
+      this.db.get("PRAGMA wal_checkpoint(TRUNCATE)");
+    } catch {
+      /* the next erase folds it */
+    }
+    return true;
+  }
+
+  private async eraseHeld(personId: string): Promise<void> {
     // The chat text FIRST, so a store erase that fails part-way never leaves their words behind. The visitor row
     // stays until the store is gone, so the sweep finds a failed one again (and the app's own timer finishes an
     // erase that began: `finishPendingDeletes`).
@@ -935,16 +1052,29 @@ export class Demo {
       // A row whose person is gone altogether (forgotten after an erase that failed before its row went).
       const living = new Set(people.filter((p) => p.state !== "deleted").map((p) => p.personId));
       for (const personId of known) if (!living.has(personId) && !due.has(personId)) this.db.run("DELETE FROM visitors WHERE person_id = ?", personId);
+      this.db.transaction(() => {
+        // FOURTEEN DAYS IS REAL (the #1002 review): a line older than that goes, however recently its visitor came
+        // back. A visitor who returns every 13 days keeps a store, never a transcript older than 14 days.
+        this.db.run("DELETE FROM lines WHERE at <= ?", cutoff);
+        // Chat text whose visitor row is gone (an erase cut off between its writes).
+        this.db.run("DELETE FROM lines WHERE person_id NOT IN (SELECT person_id FROM visitors)");
+        this.db.run("DELETE FROM kept WHERE person_id NOT IN (SELECT person_id FROM visitors)");
+      });
       let erased = 0;
       for (const personId of due) {
         try {
-          await this.eraseVisitor(personId);
-          erased += 1;
+          // One still answering is left for the next tick.
+          if (await this.eraseVisitor(personId)) erased += 1;
         } catch {
           this.event("demo.erase.failed");
         }
       }
       if (erased > 0) this.count("expired", erased);
+      try {
+        this.db.get("PRAGMA wal_checkpoint(TRUNCATE)");
+      } catch {
+        /* the next sweep folds it */
+      }
       return erased;
     };
     this.sweeping = run().finally(() => {
