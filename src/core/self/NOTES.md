@@ -3838,8 +3838,11 @@ Tests: `test/wake-wk3-feedback.test.ts` ("2c", "3b"), through the real SessionSt
   W BEAM 13 of 90; C LoCoMo 0 of 269; C BEAM 0 of 90; the author's store copy 0 of 547. Hollow after: 0 on all.
   Cut titles on W LoCoMo: median 78, 22 of 140 end in "…".
 - Measured without a re-ingest: `~/counterparts-bench/work/om27/om27a-titles/apply-titles.ts` applies the rule to
-  copies of the W LoCoMo stores through the store API at the bridge's clock (166 episodes and their 166 summaries
-  retitled). No-model recall (the bridge's search) against an untouched copy: 1,941 of 1,986 pages change, 1,140 id
-  sets; journal rows among the ids 5,068 → 4,557. The answer-only run on those copies is the benchmarks seat's.
+  copies of the W LoCoMo stores through the store API at the bridge's clock: 166 episodes retitled with the title
+  moved into the text, and their 166 summaries (all automatic) retitled and their words rebuilt from the new text
+  (`automaticSummaryText`), as the door and the boundary would have written them; vectors re-embedded on revise.
+  Copies at `~/counterparts-bench/work/om27/om27a-titles/om24-locomo-41mini-titled/`. No-model recall (the bridge's
+  search) against an untouched copy (itself 0 of 1,986 changed against the source): 1,916 of 1,986 pages change,
+  873 id sets. The answer-only run on those copies is the benchmarks seat's.
 - Not done: the memory deposit door (the review's rule names it too). Memory titles past 150 are 4.1-4.6% on W BEAM
   and 0.0% live; it waits for a reason.

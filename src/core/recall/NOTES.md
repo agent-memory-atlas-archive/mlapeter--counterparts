@@ -2429,7 +2429,16 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
   with no bound word, or a month ("in January", "early January"; not "since"), takes the coming year when that is
   nearer today. `yearFor` itself is unchanged, so a question with no forward word keeps it ("on 5 December" asked in
   November is still last year's; "the trip on January 8" asked in December is still this January). Bounded dates keep
-  their own rules (`dated`). *Left:* the ungated variant (any non-past question) changed nothing more on the replay.
+  their own rules (`dated`). A yearless range ("from January 20 to 22", "1/20-1/22", "between January and March")
+  takes the same rule on its first end, unless a bound word stands in front. A perfect tense looks back whatever
+  forward word follows (`PERFECT_ASK`: "the diet I've been on starting January 20"). *Left:* the ungated variant
+  (any non-past question) changed nothing more on the replay.
+- **Known trade, for a decision (not built).** A plan the writer dated by the day it was TOLD ("signed up for the
+  conference starting January 20", `occurredOn` 12-10, the weak writer's W5 shape) asked on 12-15: master read
+  2026-01-20, a past window ending before the store's first dated day, so P-E showed the row under "nothing is dated
+  that early"; now the window is 2027-01-20, still to come, the row's date is outside it, and #904's rule shows
+  nothing. A plan with no date, or dated on its own day, is found (tested). A fallback for an empty window still to
+  come is what #904's review turned off on purpose; whether to reopen it is the coordinator's call.
 - **(ii) The window after** (`mcp/facts.ts`, `FactsResult.fromBefore.after`). A stated day, range, week or month that
   holds no match and has none before it now shows its best `FACTS_FROM_BEFORE_SIZE` from after it, labelled "nothing
   from the time asked; from after it instead". Bl092 had shown "Nothing matched" over 78 matches all after the window:
@@ -2445,6 +2454,9 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
 - **Replay.** Parser-only, master against this branch, each question at its own asked day: 596 logged live recall
   questions (the owner's transcripts, Denver) 0 changed; LoCoMo 1,986 0; BEAM 400 1 (Bl092). No-model recall (the
   bridge's search, pages to 20 ids) on the OM-24/OM-25 stores: W (gpt-4.1-mini) LoCoMo 4 pages change, all (iii);
-  BEAM 1 (Bl092, (i)); C (Opus) LoCoMo 7, all (iii); BEAM 1 (Bl092). (ii) fires on none of the 4,772.
+  BEAM 1 (Bl092, (i)); C (Opus) LoCoMo 7, all (iii); BEAM 1 (Bl092). HaluMem (OM-13, Opus, 3,467 at each store's
+  question clock): parser 0, recall 0. (ii) fires on none of the 8,239 pages: it is a live and unit-tested path, not
+  a board one. Of the 11 LoCoMo pages (iii) changes, the gold answer's words are on the page as often or more after
+  (3 of the 7 C changes are ranges, beyond the review's "month"; kept, since none lost the gold).
 - **Doors.** Tests through MCP `recall` in `test/recall-om27a.test.ts`; four fail on master for what they check, the
   guards pass on both.

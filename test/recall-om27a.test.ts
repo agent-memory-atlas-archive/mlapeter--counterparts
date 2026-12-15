@@ -100,6 +100,21 @@ describe("P4(i). a yearless day or month asked forward is the coming one when ne
     expect(said("planned for January 20", "2026-03-15")).toBe("2026-01-20..2026-01-20");
     // A bound keeps its own rule ("since" the one begun).
     expect(said("what's coming since January?", "2026-12-15")).toBe("2026-01-01..2026-12-15");
+    // A range asked forward, both ends ahead.
+    expect(said("the upcoming conference from January 20 to 22", "2026-12-15")).toBe("2027-01-20..2027-01-22");
+    expect(said("the conference 1/20-1/22, what's planned?", "2026-12-15")).toBe("2027-01-20..2027-01-22");
+    // A perfect tense looks back, whatever forward word follows.
+    expect(said("the diet I've been on starting January 20", "2026-12-15")).toBe("2026-01-20..2026-01-20");
+    expect(said("what do I have planned for January 20?", "2026-12-15")).toBe("2027-01-20..2027-01-20");
+  });
+
+  test("through the tool: a plan written with no date is found under the coming day (a window still to come keeps the undated)", async () => {
+    const c = brain();
+    seed(c);
+    const plan = c.store.put({ type: "memory", kind: "fact", body: "Signed up for the zqrobotics zqconference starting January 20 in Denver." });
+    const got = await facts(server(c), "What is the zqconference starting January 20 about?");
+    expect(timeLine(got.answer)).toContain("January 20 → 2027-01-20");
+    expect(got.ids).toEqual([plan]);
   });
 
   test("through the tool: \"the zqconference starting January 20\" asked in December finds the coming one", async () => {

@@ -336,7 +336,9 @@ const pastAsk = (text: string): boolean => RANGE_PAST.test(text) || /\b(?:was|we
  */
 const FORWARD_ASK =
   /\b(?:upcoming|coming|next|starting|starts|begins|scheduled|planned|planning|plans?|due|will|won['’]t|going to|gonna|ahead|expected|expecting|soon)\b|\b\w+['’]ll\b/i;
-const forwardAsk = (text: string): boolean => FORWARD_ASK.test(text) && !pastAsk(text);
+/** A perfect tense ("I've been on it since", "has started") looks back, whatever forward word follows. */
+const PERFECT_ASK = /\bbeen\b|(?:\bhas|\bhave|['’]ve)\s+(?!planned\b|scheduled\b)\w+(?:ed|en)\b/i;
+const forwardAsk = (text: string): boolean => FORWARD_ASK.test(text) && !pastAsk(text) && !PERFECT_ASK.test(text);
 
 /**
  * A yearless day asked forward (P4(i)): the coming one when it is nearer than
@@ -862,6 +864,11 @@ function rangeAsk(text: string, today: string): TimeAsk | null {
       y1 = monthDay(m1, a.day) > monthDay(m2, b.day) ? y2 - 1 : y2;
     } else {
       y1 = yearFor(m1, today);
+      // Asked forward with no bound word in front, the coming one when nearer (P4(i)).
+      if (!new RegExp(`\\b(${BOUND_ALT})\\s+$`, "i").test(text.slice(0, start))) {
+        const ahead = forwardDay(`${String(y1).padStart(4, "0")}-${pad(m1)}-${pad(a.day)}`, text, today);
+        y1 = Number(ahead.slice(0, 4));
+      }
       y2 = monthDay(m2, b.day) < monthDay(m1, a.day) ? y1 + 1 : y1;
     }
     const from = `${String(y1).padStart(4, "0")}-${pad(m1)}-${pad(a.day)}`;
@@ -986,7 +993,8 @@ function coarseRange(text: string, today: string, a: RangeEnd, b: RangeEnd): Tim
       y2 = b.year;
       y1 = k1 > k2 ? y2 - 1 : y2;
     } else {
-      y1 = yearFor(m1, today);
+      // Asked forward, the coming one when nearer (P4(i)).
+      y1 = forwardMonthYear(m1, text, today);
       y2 = k2 < k1 ? y1 + 1 : y1;
       // A range across the year end whose start month has come this year,
       // asked about the past, is the one just gone (review of #934): "what
