@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| The transcript refresh unstuck (WK3 / W1): the spans source lists without making turns, so the worker's 3 s budget reaches the reads; `runner.transcripts` and `runner.vacuum` now in the process log, `compactionTail` on `coverage.owed` | next release after 0.4.8 (#1009) | ~2 lived days after install | §"The transcript refresh unstuck (WK3)" |
 | Query-focused excerpt (QX1, variant B): a facts-mode excerpt keeps the head's first sentence and adds the window the question's rarer words reach past 300, " … " between; it moves only on a term the head lacks of at least half the heaviest weight | 2026-12-01 (#900) | 2026-12-09: sample facts answers from Mike's live use, count moved excerpts, check moved ones kept the date / main fact **Read 12-09:** keep for memories, knobs unchanged: 75 of 299 long memory results moved (25%); of 34 moved ones with a date or number in the skipped part, 2 lost what was asked, 5 a minor detail, 27 nothing. **Open:** journal entries moved 63 of 109 (58%), which fails the "minority" bar, and their loss was not assessed; look at journals separately | [below](#query-focused-excerpt-qx1-variant-b) |
 | Time windows (TW1): "as of"/"as at" a date takes in every day up to it; a past window shows up to 3 earlier matches under "outside the window, from before it"; open-start windows never fold up to a later version | 2026-12-02 (#904) | 2026-12-10: sample time-phrased facts answers from Mike's live use; count before-blocks shown and whether they helped or crowded; check "as of" answers chose the right version | [below](#time-windows-tw1) |
 | Time windows (P1): a generic noun is no event anchor, a bare clock is today's widened when empty, ranges and lists keep both ends, "how long after/between" reads its time as a landmark, and a guessed window (an event anchor, a bare clock) with at most 1 match and 10+ outside filters nothing (`time: thin` on the `mcp.recall` row) | the release carrying #985 | about a week after that release (dated reminder set at merge): the share of windowed facts recalls logged `time: "thin"` and a hand-read of each (did the label hold, did an answer take an outside match for inside); baseline: fallback 0 of 69 live windowed questions (the 12-10 independent review; 2 of 128 with the stated days the narrowing now leaves alone); BEAM 100K replay 6 of 99 | [below](#time-windows-p1) |
@@ -155,6 +156,27 @@ vs 14 days, Group 4 association; **10-19 the five overdue ones**: catch-up cost 
 reflection/dream child context (peak 127.5k of ~150k, creeping up from 114k: watch), verbatim trial (keep; barely
 exercised), Group 2/2b (fine, except head wins and the slot detector above), ongoing (head wins as above; the era's
 effect on archives folds into the late-October forgetting check). Details: `~/counterparts-notes/2026-10-19-overdue-checks.md`.
+
+## The transcript refresh unstuck (WK3)
+
+What: since 0.4.8 the worker's transcript lap was ~5.2 s on every run and indexed nothing: the spans source made
+every span a turn (secrets pass included, ~4.8 s on the author's store) inside the 3 s budget, so the deadline passed
+before the first read (`read 0`, `pending 164`, an index of 0 turns). The listing now does no text work; turns are made
+when the index reads a session. On a copy of the store: the lap ran at the budget (~3 s) for ~7 runs while the backlog
+drained, then 45–150 ms; a whole run ~2.1 s against 7–9 s.
+
+Read (read-only, the process log, `sessions/log/<date>.log`):
+- `runner.transcripts` rows (new in this release): `pending` reaches 0 within the first ~10 worker runs after install
+  and stays near 0; `read`/`added` small per run after that; `busy` rare.
+- `runner.steps`: the `transcripts` lap's daily median falls from ~5.2 s to well under 1 s; worker p50 back near or
+  below 0.4.7's ~4 s.
+- **The one-time drain's memory:** on the copy, RSS peaked at 650–800 MB during runs 4–6 of the drain against 320–380
+  MB otherwise. Check `rssMb` on the first runs after install, then that it settles.
+- `runner.vacuum` rows (L1 step 2's read, now possible): `reason`, `before`/`after`, `ms`.
+
+Changes it: `pending` not reaching 0 (look at which source: Claude Code's files are read in slices), or the lap median
+still over ~1 s with `pending` 0 (then throttle the ingest only, removals every pass). Revert: none needed; the old
+listing is in git (`spans-source.ts`), but it starves the index.
 
 ## The night writers' item shapes (S1)
 

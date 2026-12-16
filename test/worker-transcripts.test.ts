@@ -13,6 +13,7 @@
  * leave the index on the next run.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +23,7 @@ import { Counterpart } from "../src/core/counterpart.js";
 import { strikeSpans } from "../src/core/remember/owner-strike-seam.js";
 import type { Span, SpanBuffer } from "../src/core/remember/spans.js";
 import { spanTranscripts } from "../src/core/transcripts/spans-source.js";
+import { OUR_MARKERS } from "../src/core/transcripts/strip.js";
 import { openTranscriptIndex, transcriptIndexPath } from "../src/core/transcripts/search.js";
 
 let root: string;
@@ -54,9 +56,25 @@ describe("the spans source lists without making turns", () => {
     expect(src.session("s2")?.mark).toBeDefined();
     expect(reads).toBe(0);
     expect(src.turns("s1").map((t) => t.text)).toEqual(["Book the ferry for the 14th", "Booked it"]);
-    const after = reads;
-    src.turns("s1");
-    expect(reads).toBe(after);
+    expect(reads).toBeGreaterThan(0);
+  });
+
+  test("a session two scopes hold goes to the first scope with log text, not one holding only our markers", () => {
+    const mk = (scope: string, from: number, words: string): Span =>
+      ({ hash: `${scope}-${String(from)}`, session: "both", scope, kind: "conversation", text: words, at: 1_000 + from, day: 0, from, to: from + 1 }) as Span;
+    const by: Record<string, Span[]> = { "/w/a": [mk("/w/a", 0, `${OUR_MARKERS[0]} injected`)], "/w/b": [mk("/w/b", 1, "Prune the quince in March")] };
+    const buffer = {
+      scopes: () => ["/w/a", "/w/b"],
+      spans: (scope: string) => by[scope] ?? [],
+      claimedSpans: () => [],
+      assistantSpans: () => [],
+    } as unknown as SpanBuffer;
+    const src = spanTranscripts(buffer);
+    expect(src.session("both")?.folder).toBe("/w/b");
+    expect(src.turns("both").map((t) => t.text)).toEqual(["Prune the quince in March"]);
+    // Neither scope with text: not listed at all, as before.
+    by["/w/b"] = [mk("/w/b", 1, `${OUR_MARKERS[0]} again`)];
+    expect(spanTranscripts(buffer).session("both")).toBeUndefined();
   });
 });
 
@@ -65,6 +83,7 @@ describe("a worker run brings the index up to date", () => {
     const dir = join(root, "store");
     const folder = join(root, "work");
     mkdirSync(folder, { recursive: true });
+    const KEY = "sk-ant-api03-" + "A".repeat(92);
     const filler = "the relief valve and the reservoir loop were checked again ".repeat(200);
     const cp = Counterpart.open({ dir });
     try {
@@ -78,6 +97,15 @@ describe("a worker run brings the index up to date", () => {
           ],
         });
       }
+      // A secret-shaped span, typed and answered: it never reaches the index as itself.
+      cp.spans.capture({
+        session: "sess-secret",
+        scope: folder,
+        turns: [
+          { role: "user", text: `The zinnia deploy key is ${KEY}` },
+          { role: "assistant", text: `Stored the zinnia key ${KEY} in the vault.` },
+        ],
+      });
     } finally {
       cp.close();
     }
@@ -104,9 +132,26 @@ describe("a worker run brings the index up to date", () => {
 
     await run();
     expect(rows[0]).toMatchObject({ pending: 0, busy: false });
-    expect(Number(rows[0]!["read"])).toBe(30);
+    expect(Number(rows[0]!["read"])).toBe(31);
     expect(Number(rows[0]!["added"])).toBeGreaterThan(30);
     expect(hits("heliotrope")).toBe(1);
+    // The secret: redacted in every stored row and in what a search returns.
+    const raw = new Database(transcriptIndexPath(dir), { readonly: true });
+    try {
+      expect(raw.query("SELECT COUNT(*) AS n FROM turns WHERE text LIKE '%sk-ant-%' OR text LIKE '%AAAAAAAAAAAA%'").get()).toEqual({ n: 0 });
+      expect((raw.query("SELECT COUNT(*) AS n FROM turns WHERE session = 'sess-secret'").get() as { n: number }).n).toBe(2);
+    } finally {
+      raw.close();
+    }
+    const o = openTranscriptIndex(transcriptIndexPath(dir));
+    if (!o.ok) throw new Error(o.reason);
+    try {
+      const found = o.index.search("zinnia", () => true).hits;
+      expect(found.length).toBe(2);
+      for (const h of found) expect(JSON.stringify(h)).not.toContain("sk-ant-");
+    } finally {
+      o.index.close();
+    }
 
     // Nothing new: nothing read, nothing waiting.
     await run();

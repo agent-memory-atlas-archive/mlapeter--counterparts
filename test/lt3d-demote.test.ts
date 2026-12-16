@@ -51,12 +51,9 @@ const SEE_ALSO_DEFAULT = RECALL.SEE_ALSO_NAMED_IDS;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "counterparts-lt3d-"));
   setSystemTime(new Date(`${TODAY}T15:00:00.000Z`));
-  // See-also is off by default since the PP1 revert (2026-12-15); the #886 review's see-also case needs it on.
-  (RECALL as { SEE_ALSO_NAMED_IDS: boolean }).SEE_ALSO_NAMED_IDS = true;
 });
 
 afterEach(() => {
-  (RECALL as { SEE_ALSO_NAMED_IDS: boolean }).SEE_ALSO_NAMED_IDS = SEE_ALSO_DEFAULT;
   setSystemTime();
   for (const c of closers.splice(0)) {
     try {
@@ -425,14 +422,20 @@ describe("the review of #886: see-also, night runs, observer", () => {
   }
 
   test("an eligible memory see-also brings along is logged in control, and its refusal logged in treatment", () => {
-    const a = adapter({ sessionArms: true });
-    const { far } = named(a);
-    const ctrl = sessionOn("old", "sa-ctrl");
-    expect(prompt(a, ctrl, TURN).footnotes).toContain(far);
-    expect((decisionRow(a, ctrl)["lt3d"] as { held: string[] }).held).toContain(far);
-    const treat = sessionOn("new", "sa-treat");
-    expect(prompt(a, treat, TURN).footnotes).not.toContain(far);
-    expect((decisionRow(a, treat)["lt3d"] as { held: string[] }).held).toContain(far);
+    // See-also is off by default since the PP1 revert (2026-12-15); this case is about it, so it is on here.
+    (RECALL as { SEE_ALSO_NAMED_IDS: boolean }).SEE_ALSO_NAMED_IDS = true;
+    try {
+      const a = adapter({ sessionArms: true });
+      const { far } = named(a);
+      const ctrl = sessionOn("old", "sa-ctrl");
+      expect(prompt(a, ctrl, TURN).footnotes).toContain(far);
+      expect((decisionRow(a, ctrl)["lt3d"] as { held: string[] }).held).toContain(far);
+      const treat = sessionOn("new", "sa-treat");
+      expect(prompt(a, treat, TURN).footnotes).not.toContain(far);
+      expect((decisionRow(a, treat)["lt3d"] as { held: string[] }).held).toContain(far);
+    } finally {
+      (RECALL as { SEE_ALSO_NAMED_IDS: boolean }).SEE_ALSO_NAMED_IDS = SEE_ALSO_DEFAULT;
+    }
   });
 
   test("a night run's turn carries no arms, so nothing is held or logged", () => {

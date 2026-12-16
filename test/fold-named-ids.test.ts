@@ -465,9 +465,12 @@ describe("FI1: a named id doesn't carry a closed folder's memory across", () => 
     const home = hook("sess-fi1-obs-home", SHUT, "the zinnia note");
     expect(home).toContain(inBakery);
     expect(home).toContain(own);
+    // Brought by see-also itself, not only named in the note's body: the preload turned it on.
+    expect(home).toContain(`${FRAMING.seeAlso} Rather sell [${own}]`);
     const below = hook("sess-fi1-obs-below", SUB, "the zinnia note");
     expect(below).toContain(inBakery);
     expect(below).not.toContain(own);
+    expect(below).not.toContain(FRAMING.seeAlso);
     const other = hook("sess-fi1-obs-other", HERE, "the yarrow note");
     expect(other).toContain(inGarden);
     expect(other).not.toContain(own);
