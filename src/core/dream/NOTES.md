@@ -1635,3 +1635,6 @@ learned 2026-10-01..2026-12-15 whose every feeling sits at its word's default, a
 - **Direction.** All 13 spaced rows were offered by night 2. The ~83 left can't cross on a re-weigh alone until they
   come back, so the rest of the run mostly softens me/us weights. That is honest, but it isn't the "edge back" the
   plan hoped for.
+- **Re-run with `level` published** (fresh copy, one night, opus): 12 offered, 12 answered, 0 passed, and every
+  answer was a level word (each strength exactly a level's): ordinary 5, mild 3, faint 3, strong 1. Lowered 6, raised
+  1, unchanged 5. "Ordinary" is the writer's way of passing in words: it changes nothing.
