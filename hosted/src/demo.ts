@@ -1166,9 +1166,10 @@ export class Demo {
     });
     if (!created && here && this.db.get<{ account_id: string }>("SELECT account_id FROM keep_later WHERE person_id = ? AND until > ?", demoId, this.now())?.account_id === personId) {
       // Keep pressed again after a press elsewhere made this very account: the move, as the later sign-in would do it.
-      this.db.run("DELETE FROM keep_later WHERE person_id = ?", demoId);
       for (let i = 0; i < 20 && this.busy.has(demoId); i++) await new Promise((r) => setTimeout(r, 100));
+      // Still answering: keep the record, so the next sign-in from this browser can still move them.
       if (this.busy.has(demoId)) return "gone";
+      this.db.run("DELETE FROM keep_later WHERE person_id = ?", demoId);
       this.count("keep-later");
       return this.moveTo(demoId, personId);
     }
