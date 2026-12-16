@@ -46,13 +46,17 @@ const TODAY = "2026-12-02";
 
 let dir: string;
 const closers: { close(): void }[] = [];
+const SEE_ALSO_DEFAULT = RECALL.SEE_ALSO_NAMED_IDS;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "counterparts-lt3d-"));
   setSystemTime(new Date(`${TODAY}T15:00:00.000Z`));
+  // See-also is off by default since the PP1 revert (2026-12-15); the #886 review's see-also case needs it on.
+  (RECALL as { SEE_ALSO_NAMED_IDS: boolean }).SEE_ALSO_NAMED_IDS = true;
 });
 
 afterEach(() => {
+  (RECALL as { SEE_ALSO_NAMED_IDS: boolean }).SEE_ALSO_NAMED_IDS = SEE_ALSO_DEFAULT;
   setSystemTime();
   for (const c of closers.splice(0)) {
     try {

@@ -2461,6 +2461,11 @@ step in the section: `SEE_ALSO_MAX` 1, or reading the footnotes' texts; revert i
 At ~6 a fortnight the cost is small either way.** Full read: the owner's private notes,
 `2026-11-28-check-after-reads.md`.
 
+**Reverted 2026-12-15 (WK3, the 12-15 partials review C1; ROADMAP decided): `recall.SEE_ALSO_NAMED_IDS` is false by
+default.** Days 69–85: 21 rated, 0.52 mean / 71% zero against plain 0.89 / 35% (weighted 0.105 vs 0.142), the bar
+missed a fourth time; both tunes are no-ops on live data; `ping` still has no edge to the rule. Undo: set it back to
+true. Nothing left to read here; closed.
+
 ## Due ~3 nights after S2 (2026-10-26, Mike: "sounds good", lightly held — `coverage.UNRECORDED_OWED_PIECES`, `dream.OWED_COUNTS_AS_NEW`)
 
 What: an ended session that left no record of its own (no handback, "nothing new", chapter or write-up) is owed

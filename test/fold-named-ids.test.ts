@@ -22,7 +22,7 @@ import { openAdapter } from "../src/adapters/claude-code/index.js";
 import { McpServer } from "../src/adapters/mcp/index.js";
 import { scopesPath, setScope, writeScopes } from "../src/adapters/scopes.js";
 import type { ScopeMode } from "../src/adapters/scopes.js";
-import { SEE_ALSO_NAMES_READ, FRAMING, namedIds } from "../src/core/recall/index.js";
+import { SEE_ALSO_NAMES_READ, FRAMING, TUNABLES as RECALL, namedIds } from "../src/core/recall/index.js";
 import { stemTerm } from "../src/core/store/index.js";
 import { findable } from "./store-fixture.js";
 
@@ -38,6 +38,8 @@ let HERE: string;
 let SHUT: string;
 const closers: { close(): void }[] = [];
 
+const SEE_ALSO_DEFAULT = RECALL.SEE_ALSO_NAMED_IDS;
+
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(existsSync("/tmp") ? "/tmp" : tmpdir(), "cp-fi1-")));
   config = join(root, "config.json");
@@ -46,9 +48,12 @@ beforeEach(() => {
   SHUT = join(root, "bakery");
   for (const d of [HERE, SHUT]) mkdirSync(d, { recursive: true });
   setSystemTime(new Date("2026-10-30T15:00:00.000Z"));
+  // See-also is off by default since the PP1 revert (2026-12-15); FI1's see-also half is tested switched on.
+  (RECALL as { SEE_ALSO_NAMED_IDS: boolean }).SEE_ALSO_NAMED_IDS = true;
 });
 
 afterEach(() => {
+  (RECALL as { SEE_ALSO_NAMED_IDS: boolean }).SEE_ALSO_NAMED_IDS = SEE_ALSO_DEFAULT;
   setSystemTime();
   for (const c of closers.splice(0)) {
     try {
@@ -448,7 +453,7 @@ describe("FI1: a named id doesn't carry a closed folder's memory across", () => 
     writeFileSync(config, JSON.stringify({ dataDir: join(root, "store"), injectionBudgetBytes: 9_000, timeZone: ZONE }));
     setting({ [SHUT]: "observer" });
     const hook = (session: string, cwd: string, words: string): string => {
-      const r = spawnSync(process.execPath, ["run", resolve(import.meta.dir, "../src/adapters/claude-code/bin/hook.ts"), "--config", config], {
+      const r = spawnSync(process.execPath, ["run", "--preload", resolve(import.meta.dir, "see-also-on.preload.ts"), resolve(import.meta.dir, "../src/adapters/claude-code/bin/hook.ts"), "--config", config], {
         input: JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: session, cwd, prompt: words }),
         encoding: "utf8",
         env: { PATH: process.env["PATH"] ?? "", HOME: root, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1" },

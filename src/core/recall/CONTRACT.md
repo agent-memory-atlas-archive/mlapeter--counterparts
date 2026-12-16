@@ -361,7 +361,7 @@ credit at the boundary; reinforcement deltas handed to `physics/`.
    rather than structural (the memory is fetched); for every other uncued memory it is
    structural as before. Tests: `association-build2.test.ts` › "1. quiet pointers".*
    *A SECOND named lane since 2026-10-29 (PP1, an experiment; switch
-   `SEE_ALSO_NAMED_IDS`): SEE-ALSO. A memory whose id the TEXT of a memory this turn shows
+   `SEE_ALSO_NAMED_IDS`, OFF by default since 2026-12-15, the revert in NOTES.md): SEE-ALSO. A memory whose id the TEXT of a memory this turn shows
    (loud or a cued footnote, never a quiet pointer or another see-also) names joins the quiet
    tier as `See also:`: one per shown memory, `SEE_ALSO_MAX` (2) a turn, after the cued
    footnotes and pointers (the first footnote lines the byte budget trims; the beliefs slot,

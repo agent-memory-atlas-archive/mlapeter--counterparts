@@ -1525,6 +1525,15 @@ counts flat (the near miss as `nearMissCount`), `turn`, and `startedBy` (`person
 
 ## PP1 — see-also from named ids (2026-10-29, an experiment; switch `recall.SEE_ALSO_NAMED_IDS`)
 
+**Reverted 2026-12-15 (WK3, ROADMAP): the switch is off by default.** Days 69–85: 21 see-also'd
+rated, mean 0.52 with 71% zero, against plain footnotes' 0.89 / 35% (weighted 0.105 vs 0.142):
+the bar missed a fourth time. Both pre-registered tunes were no-ops on live data (`SEE_ALSO_MAX` 1:
+36 of 37 turns had exactly one; every parent was already a footnote), and `ping` still had no edge
+to the rule. A see-also's rating followed its parent's (14 of 16 zero-rated parents gave a zero
+child), and the useful ones sat under a useful parent whose body names the id, which an open
+reaches. FI1's see-also half goes inert with it; its `Names:` line stays in the body. The code and
+its tests stay (switched on in the tests); undo is the switch back to true.
+
 The ping/pong miss of 10-25 (the 10-29 read, item 8): the rule (`mem_0ca7f032368a`) lost a bare
 "ping" to its bar (6.59 against 8.05), "ping" is in 90 live memories now, and cue learning had
 wired `ping → mem_66bb7d836201` (the note ABOUT the miss, 0.727) and nothing to the rule: cue
