@@ -174,6 +174,8 @@ describe("the allowlist", () => {
       "counterpart.rebrief",
       "counterpart.sleep.cycle",
       "runner.retention",
+      "runner.transcripts",
+      "runner.vacuum",
       "adapter.hook.failed",
       "snapshot.threw",
       "adapter.observer.standdown",

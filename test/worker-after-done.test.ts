@@ -251,6 +251,10 @@ describe("through the door", () => {
     const names = lines.map((l) => l["name"]);
     expect(names).toContain("runner.done");
     expect(names).toContain("process.end");
+    // The transcript refresh's own row (WK3): what it read and left waiting.
+    const tr = lines.find((l) => l["name"] === "runner.transcripts")?.["data"] as Record<string, unknown> | undefined;
+    expect(tr).toBeDefined();
+    expect(typeof tr?.["pending"]).toBe("number");
     const row = lines.find((l) => l["name"] === "runner.steps")?.["data"] as Record<string, unknown> | undefined;
     expect(row).toBeDefined();
     for (const step of STEPS) expect(typeof row?.[step], step).toBe("number");
