@@ -92,8 +92,8 @@ function turnsOf(spans: readonly Span[]): TranscriptTurn[] {
  * all of it `redactSecrets`), which spent the worker's whole budget before the
  * first read: the index never filled. So a listed session may turn out to hold
  * no log text (all host words or our own markers), and its times count spans
- * whose text is dropped; the index lists only sessions with turns, so neither
- * reaches a reader.
+ * whose text is dropped (the index stores those times, and lists only sessions
+ * with turns).
  */
 export function spanTranscripts(buffer: SpanBuffer): TranscriptSource {
   let loaded: Map<string, Held> | null = null;

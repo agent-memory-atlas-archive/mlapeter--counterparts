@@ -169,4 +169,6 @@ What the build learned. Newest last.
   it too. The listing now takes mark, folder and times from the spans as stored and makes turns
   only when the index reads that session (`turns()`, memoized). On a copy of that store the
   lap went 5.0 s → 3 s while the backlog drained (six runs), then ~50–150 ms. A listed session
-  may hold no log text; the index lists only sessions with turns.
+  may hold no log text; the index lists only sessions with turns. Two small shifts: a session's
+  stored first/last times now count spans whose text is dropped, and a session under two scopes
+  is claimed by the first even when that scope's spans yield no text.
