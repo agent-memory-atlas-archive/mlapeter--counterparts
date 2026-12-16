@@ -192,8 +192,8 @@ describe("DIR3 A: what a reviewer reads, through /mcp as claude.ai", () => {
     for (const t of tools) assert.doesNotMatch(t.description, /\bdo not\b/i, t.name);
     const destructive = tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name).sort();
     assert.deepEqual(destructive, ["delete_memory", "dream", "reflect", "scope", "self_page"]);
-    // The dated ceiling (`test/claude-ai-surface.test.ts`): 31,591 B on master before DIR3.
-    assert.ok(Buffer.byteLength(JSON.stringify({ tools }), "utf8") <= 30_842);
+    // The dated ceiling (`test/claude-ai-surface.test.ts`): 31,591 B on master before DIR3; 30,839 B after MW1.
+    assert.ok(Buffer.byteLength(JSON.stringify({ tools }), "utf8") <= 30_839);
 
     // A dream launch's `how`: what `prompt` is and what the hand-back carries, not "Follow `prompt` yourself".
     const session = String(((await rpc(url, "tools/call", { name: "wake", arguments: {} }, bearer(c.access))).body["result"] as { structuredContent: Record<string, unknown> }).structuredContent["session"]);
