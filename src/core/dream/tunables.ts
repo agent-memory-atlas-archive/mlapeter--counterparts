@@ -409,12 +409,12 @@ export const DREAM_TUNABLES = {
   /**
    * THE RE-WEIGH (MW1b, 2026-12-16, `dream/reweigh.ts`): at most this many
    * memories offered to the reflection a night, each once, until the set is
-   * exhausted. 0 turns it off. Why 12: the core takes at most
-   * `sleep.CORE_MAX_PER_SLEEP` (3) a night, so more a night would only queue
-   * promotions; one reading a dozen old moments still reads each (a longer
-   * list invites a rubber stamp); about 2-4k characters of lines, a few
-   * percent of the reflection's 80k room and outside it; and the set on the
-   * owner's store (a few hundred) runs out in weeks, not months. CAL.
+   * exhausted. 0 turns it off. Why 12: one reading a dozen old moments still
+   * reads each (a longer list invites a rubber stamp); the lines cost ~1.6k
+   * characters, outside the reflection's 80k room; and the owner's set (119
+   * on his 12-16 copy) runs out in about ten nights. The core's own cap
+   * (`sleep.CORE_MAX_PER_SLEEP`, 3) never bound in the copy run: 0-1 crossed
+   * a night. CAL.
    */
   REWEIGH_PER_NIGHT: 12 as number,
 } as const;

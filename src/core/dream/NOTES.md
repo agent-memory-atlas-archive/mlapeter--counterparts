@@ -1622,8 +1622,16 @@ learned 2026-10-01..2026-12-15 whose every feeling sits at its word's default, a
 - **Copy run, 3 nights, opus in the seat** (harness model seat, `--setting-sources project,local`,
   `--strict-mcp-config`; ~$1 a night): 36 offered, 12 felt, 24 passed. The writer always sent numbers, never a
   level word. Lowered 7, raised 4, same 1; strengths 0.15-0.6, three at 0.6. Me/us rows at I ≥ 0.6: 26 → 28;
-  identity 23 → 25, one of them a re-weighed row (fast lane, crossed at the second morning, not the first:
+  identity 23 → 25, one of them a re-weighed row (the other was already eligible before the run) (fast lane, crossed at the second morning, not the first:
   consolidation's budgeted cursor reached it a cycle later). `CORE_MAX_PER_SLEEP` never bound (0-1 would cross a
   night). No offered row changed band but one (semantic → episodic, a lowered one).
 - Human-memory check: reconsolidation is retrieval plus what is known now, and the writer mostly softened old
   defaults rather than inflating them. That is the honest direction for "there was a feeling, no one said how much".
+- **Level words weren't used.** The reflection's `feelings` schema publishes `strength` (a number) and not `level`,
+  so the writer answered in numbers: 10 of the 12 match no level, and the other 2 equal "ordinary" by coincidence.
+  The level spread in the report is the nearest level to each number. The first copy night was quiet (0 cites, no
+  page, no share) beside the owner's real nights (7-12 cites, page, share; all 4 parts); nights 2-3 looked
+  ordinary. A simulated night can't separate crowding from a quiet night.
+- **Direction.** All 13 spaced rows were offered by night 2. The ~83 left can't cross on a re-weigh alone until they
+  come back, so the rest of the run mostly softens me/us weights. That is honest, but it isn't the "edge back" the
+  plan hoped for.
