@@ -55,8 +55,14 @@ let dir: string;
 const closers: { close(): void }[] = [];
 const saved = { on: RECALL.SEE_ALSO_NAMED_IDS };
 
+test("PP1 is reverted: see-also from named ids is off by default (2026-12-15)", () => {
+  expect(saved.on).toBe(false);
+});
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "counterparts-pp1-"));
+  // Off by default since the PP1 revert (2026-12-15); these tests are the experiment's, switched on.
+  (RECALL as { SEE_ALSO_NAMED_IDS: boolean }).SEE_ALSO_NAMED_IDS = true;
   setSystemTime(new Date("2026-10-29T15:00:00.000Z"));
 });
 

@@ -161,3 +161,15 @@ What the build learned. Newest last.
   (capture relabels the peer part) than the words the hook was handed, so capture refuses that
   turn, and now search does too. The census saw no such entry (peers came as their own entries);
   the S2 L1 test marks it with the file's key to keep testing the labels.
+- **The spans source's listing starved the index (WK3, 2026-12-15).** It made every span into a
+  turn (`ownerWords`, `redactSecrets`, `logText`) on every listing: on the author's store
+  (~10,000 spans, ~15 MB) that was ~4.8 s a run, ~4.1 s of it `redactSecrets`, and it ran inside
+  the worker's 3 s budget, so the deadline passed before the first read. Every worker run since
+  0.4.8 paid ~5 s and read nothing (`read 0`, `pending 164`, an index of 0 turns); a search paid
+  it too. The listing now takes mark, folder and times from the spans as stored and makes turns
+  only when the index reads that session (`turns()`). On a copy of that store the
+  lap went 5.0 s → 3 s while the backlog drained (six runs), then ~50–150 ms. A listed session
+  may hold no log text; the index lists only sessions with turns. Two small shifts: a session's
+  stored first/last times now count spans whose text is dropped. A session under two scopes
+  (rare) is still claimed by the first scope with log text: that one case is checked at listing,
+  without the secrets pass.

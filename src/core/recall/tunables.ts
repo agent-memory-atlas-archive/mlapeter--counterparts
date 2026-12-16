@@ -868,7 +868,11 @@ export const TUNABLES: RecallTunables = {
   SPREAD_SEEDS: 24,
   HOP_CEILING: 1,
 
-  SEE_ALSO_NAMED_IDS: true,
+  // true -> false (PP1 revert, 2026-12-15, ROADMAP): the bar (see-also'd rated at
+  // least as well as plain footnotes) missed a fourth time, days 69-85: 0.52 mean
+  // and 71% zero against 0.89 / 35%; both pre-registered tunes are no-ops on live
+  // data, and "ping" still has no edge to the rule. Undo: set it back to true.
+  SEE_ALSO_NAMED_IDS: false,
   SEE_ALSO_MAX: 2,
   SEE_ALSO_TITLE_BYTES: 100,
 

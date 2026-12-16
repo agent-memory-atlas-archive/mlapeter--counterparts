@@ -30,7 +30,7 @@ import { coverageReading } from "../src/adapters/cli/coverage.js";
 import { openServer } from "../src/adapters/mcp/index.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { SCOPE_ENV, SESSION_ENV } from "../src/adapters/spawn.js";
-import { CLAIM_CHAPTER, COVERAGE_TUNABLES, claimUnwritten } from "../src/core/coverage/index.js";
+import { CLAIM_CHAPTER, COVERAGE_OWED_EVENT, COVERAGE_TUNABLES, claimUnwritten, recordCoverage } from "../src/core/coverage/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { localDate } from "../src/core/time.js";
 import { whyNotOwed } from "../tools/harness/week.js";
@@ -177,6 +177,20 @@ function rowOf(id: string): ReturnType<typeof coverageReading>[number] | undefin
   }
 }
 
+/** The worker's `coverage.owed` row for a session, as `recordCoverage` writes it. */
+function owedRow(id: string): Record<string, unknown> | undefined {
+  const c = openNightCounterpart(config());
+  try {
+    recordCoverage(c.spans, c.store, { now: Date.now(), zone: c.store.zone() });
+    return c.store
+      .eventLog({ name: COVERAGE_OWED_EVENT, limit: 1000 })
+      .map((r) => JSON.parse(r.payload ?? "{}") as Record<string, unknown>)
+      .find((p) => p["session"] === id);
+  } finally {
+    c.close();
+  }
+}
+
 function writtenFrom(): string[] {
   const c = openNightCounterpart(config());
   try {
@@ -193,6 +207,8 @@ describe("CT1: what follows a compaction the session's record came before counts
     expect(before).toMatchObject({ owed: true, person: true, recorded: true, overFloor: false, compactionTail: 3, small: true });
     expect(before.stretch).toMatchObject({ pieces: 3, minutes: 6 });
     expect(whyNotOwed(before)).toBeNull();
+    // The worker's owed row carries the tail, so CT1's read needs no replay (WK3).
+    expect(owedRow("s-tail")).toMatchObject({ session: "s-tail", compactionTail: 3 });
 
     const seen: ChildPlan[] = [];
     await night("nrn_tail", seen);
