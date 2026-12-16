@@ -37,7 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
-| The re-weigh (MW1b): the nightly reflection is offered, 12 a night and once each, the me/us memories of 2026-10-01..12-15 whose feelings all sit at default, for a feeling-now with a level | 2026-12-16 (#1011) | each night until the set is exhausted (~10 nights on the owner's store): `detail.reweigh` offered/felt per reflection, lowered vs raised, strong share among the felt, promotions whose record carries `feelingRecordedLater` on an offered id. All raised or a run of promotions: the writer is inflating, lower the cap or soften the words; nearly all passed: the ask isn't read | [below](#the-re-weigh-mw1b) |
+| The re-weigh (MW1b): the nightly reflection is offered, 12 a night and once each, the me/us memories of 2026-10-01..12-15 whose feelings all sit at default, for a feeling-now with a level | 2026-12-16 (#1011) | each night until the set is exhausted (~10 nights on the owner's store): `detail.reweigh` offered/felt per reflection, lowered vs raised, strong share among the felt, promotions whose record carries `feelingRecordedLater` on an offered id. Mostly raised or a run of promotions: inflating, lower the cap or the words; mostly lowered: draining, stop it; nearly all passed or "ordinary": the ask isn't read | [below](#the-re-weigh-mw1b) |
 | Feeling levels (MW1a): feelings take a level (`"self: moved (strong) — …"`, faint/mild/strong/overwhelming) or a number, the asks name it, a write with every feeling at default hears a hint; a later recording alone sets a memory's intensity and "strongly felt"; thresholds unchanged (0.6 fast lane, 0.7 affect) | 2026-12-15 (#1008) | a week after install: share of session feelings at strength ≥ 0.6 against days 0-9's 28% (days 10-52: 2%); share of writes with a level or number; fast-lane eligibles and promotions; `levelHint` count. Over ~50% strong: writers over-claim, tighten the ask or the floor; still ~2%: the ask isn't heard | [below](#feeling-levels-mw1a) |
 | The transcript refresh unstuck (WK3 / W1): the spans source lists without making turns, so the worker's 3 s budget reaches the reads; `runner.transcripts` and `runner.vacuum` now in the process log, `compactionTail` on `coverage.owed` | next release after 0.4.8 (#1009) | ~2 lived days after install | §"The transcript refresh unstuck (WK3)" |
 | Query-focused excerpt (QX1, variant B): a facts-mode excerpt keeps the head's first sentence and adds the window the question's rarer words reach past 300, " … " between; it moves only on a term the head lacks of at least half the heaviest weight | 2026-12-01 (#900) | 2026-12-09: sample facts answers from Mike's live use, count moved excerpts, check moved ones kept the date / main fact **Read 12-09:** keep for memories, knobs unchanged: 75 of 299 long memory results moved (25%); of 34 moved ones with a date or number in the skipped part, 2 lost what was asked, 5 a minor detail, 27 nothing. **Open:** journal entries moved 63 of 109 (58%), which fails the "minority" bar, and their loss was not assessed; look at journals separately | [below](#query-focused-excerpt-qx1-variant-b) |
@@ -4425,6 +4425,11 @@ Store copy, 3 nights (2026-12-16): 36 offered, 12 felt (lowered 7, raised 4), id
 cap never bound.
 
 **What would change it:** mostly raised, or several promotions a night from offered rows: over-claiming; lower the cap
-or the words. Nearly all passed: the ask isn't read. **Revert:** `REWEIGH_PER_NIGHT` 0 stops the offer; the feelings
-already recorded stand like any reflection's.
+or the words. Mostly lowered (most answers faint or mild): it is draining the me/us weights rather than restoring them;
+stop it, or offer only what could cross. Nearly all passed (or "ordinary", which is a pass): the ask isn't read.
+
+**Revert:** turning it off everywhere means a release: `dream.REWEIGH_PER_NIGHT` is a code tunable, and no config
+or settings path the npm install or hosted reads can change it (only the harness's `--set`). One store (one hosted
+tenant) stops at once with its meta key `dream.reweigh.done` set to `1`, the key the offer writes itself when the set
+runs out. The feelings already recorded stand like any reflection's.
 

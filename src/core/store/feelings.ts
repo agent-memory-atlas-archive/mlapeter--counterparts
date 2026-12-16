@@ -185,6 +185,36 @@ const LEVEL_INTENSIFIERS: readonly (readonly [string, FeelingLevel | null])[] = 
   .sort((a, b) => b[0].length - a[0].length);
 
 /**
+ * A LEVEL IN PARENTHESES AFTER THE WORD (MW1b review, 2026-12-16): the
+ * string form MW1a publishes, `joyful (strong)` or `joyful (happy, strong)`,
+ * read where a door takes `emotion` as a field (a reflection's feeling) and
+ * not through the string parser. Every token inside must be a level word or
+ * one of the seven cores, else null (then it is the nuance, as before). The
+ * text after the group is the rest, for carried_by.
+ */
+export function readLevelMarks(text: string): { word: string; rest: string; level?: FeelingLevel; core?: string } | null {
+  const m = /^([^()]+?)\s*\(([^()]*)\)\s*([\s\S]*)$/u.exec(text.trim());
+  if (m === null) return null;
+  let level: FeelingLevel | undefined;
+  let core: string | undefined;
+  const inside = (m[2] as string).trim();
+  const whole = readLevelWord(inside);
+  if (whole !== undefined) level = whole;
+  else {
+    for (const raw of inside.split(/\s*[,;/]\s*|\s+/u)) {
+      const t = raw.trim().toLowerCase();
+      if (t.length === 0) continue;
+      const lv = readLevelWord(t);
+      if (lv !== undefined && level === undefined) level = lv;
+      else if (isCoreEmotion(t) && core === undefined) core = t;
+      else return null;
+    }
+  }
+  if (level === undefined && core === undefined) return null;
+  return { word: (m[1] as string).trim(), rest: (m[3] as string).replace(/^(?:[—–:;,]|-\s)\s*/u, "").trim(), ...(level === undefined ? {} : { level }), ...(core === undefined ? {} : { core }) };
+}
+
+/**
  * THE WORDS BEFORE A FEELING, READ AS ITS LEVEL (MW1): `deeply moved` is
  * moved, strong — the word kept, the intensifier read rather than discarded
  * (it used to make the whole phrase the writer's own word, at the default).

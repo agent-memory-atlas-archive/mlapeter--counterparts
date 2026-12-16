@@ -23,7 +23,7 @@ import type { ToolResult } from "../src/adapters/mcp/index.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { holdForRemoval } from "../src/core/removal-hold.js";
 import { DREAM_TUNABLES } from "../src/core/dream/index.js";
-import { REWEIGH_WINDOW, inReweighWindow, onlyDefaultFeelings, orderReweigh, reweighAsk } from "../src/core/dream/reweigh.js";
+import { REWEIGH_DONE_KEY, REWEIGH_WINDOW, inReweighWindow, onlyDefaultFeelings, orderReweigh, reweighAsk } from "../src/core/dream/reweigh.js";
 import { TUNABLES as PHYSICS, emotionalIntensity } from "../src/core/physics/index.js";
 import { stronglyFelt } from "../src/core/sleep/consolidate.js";
 import { defaultStrength } from "../src/core/store/index.js";
@@ -165,7 +165,8 @@ describe("the offer, through the reflect door", () => {
     expect(first.length).toBe(3);
     expect(n1.begin).toContain("reweigh (once each");
     for (const id of first) expect(ids).toContain(id);
-    for (const id of Object.values(skip)) expect(n1.bundle).not.toContain(id);
+    // The bundle prints short ids, so the check is on the offered set, resolved.
+    for (const id of Object.values(skip)) expect(first).not.toContain(id);
     const c1 = open();
     try {
       expect(detailOf(c1, n1.rid)["reweigh"]).toEqual({ offered: first, felt: [] });
@@ -180,6 +181,7 @@ describe("the offer, through the reflect door", () => {
     expect(second.length).toBe(2);
     expect(second.filter((x) => first.includes(x))).toEqual([]);
     expect(new Set([...first, ...second])).toEqual(new Set(ids));
+    for (const id of Object.values(skip)) expect(second).not.toContain(id);
 
     // The set is exhausted: no section, no ask, no key.
     dayN = 2;
@@ -189,6 +191,8 @@ describe("the offer, through the reflect door", () => {
     const c3 = open();
     try {
       expect(detailOf(c3, n3.rid)["reweigh"]).toBeUndefined();
+      // Ran out: marked, so later nights no longer scan for it.
+      expect(c3.store.getMeta(REWEIGH_DONE_KEY)).toBe("1");
     } finally {
       c3.close();
     }
@@ -266,6 +270,56 @@ describe("the offer, through the reflect door", () => {
     } finally {
       c2.close();
     }
+  });
+
+  test("ordinary is a pass: nothing written, the weight as it was, counted apart; MW1's string form is read", async () => {
+    const c = open();
+    const ids: string[] = [];
+    try {
+      for (let i = 0; i < 3; i += 1) ids.push(put(c, `Wren and I watched glaze firing ${String(i)} cool through the spy hole.`));
+    } finally {
+      c.close();
+    }
+    const before = open();
+    const was = ids.map((id) => intensity(before, id));
+    before.close();
+    const [ord, ordWord, paren] = ids as [string, string, string];
+    const n = await reflect(async (s, rid) =>
+      sc(
+        await s.call("reflect", {
+          phase: "finish",
+          session: SESSION,
+          reflection: rid,
+          entry: "The cooling kiln.",
+          feelings: [
+            // A different word at ordinary would be its default: 0.25 for content, under moved's 0.5.
+            { id: ord, core: "calm", emotion: "content", level: "ordinary", carried_by: "still fine" },
+            { id: ordWord, core: "calm", emotion: "content (ordinary)", carried_by: "about the same" },
+            // MW1's string form in the field: the level read, not left at the default.
+            { id: paren, core: "happy", emotion: "joyful (strong)", carried_by: "the spy hole glow" },
+          ],
+        }),
+      ),
+    );
+    const c2 = open();
+    try {
+      expect(intensity(c2, ord)).toBeCloseTo(was[0] as number, 9);
+      expect(intensity(c2, ordWord)).toBeCloseTo(was[1] as number, 9);
+      expect(c2.store.feelingsFor(ord).length).toBe(1);
+      expect(c2.store.feelingsFor(ordWord).length).toBe(1);
+      const later = c2.store.feelingsFor(paren).filter((f) => f.source === "reflection");
+      expect(later.length).toBe(1);
+      expect(later[0]?.emotion).toBe("joyful");
+      expect(later[0]?.strength).toBeGreaterThanOrEqual(0.7);
+      expect(detailOf(c2, n.rid)["reweigh"]).toMatchObject({ felt: [paren], ordinary: [ord, ordWord] });
+    } finally {
+      c2.close();
+    }
+  });
+
+  test("the ask says ordinary is a pass and to read one whole before lowering it", () => {
+    expect(reweighAsk(3)).toContain('"ordinary", or leaving one out, is a pass');
+    expect(reweighAsk(3)).toContain("read it whole (recall by id)");
   });
 
   test("off at 0: nothing offered, nothing said, no key", async () => {

@@ -92,6 +92,8 @@ export function orderReweigh(candidates: readonly ReweighCandidate[], cap: numbe
 export interface ReweighDetail {
   readonly offered: readonly string[];
   readonly felt?: readonly string[];
+  /** Answered "ordinary": a pass in words, nothing written (MW1b review). */
+  readonly ordinary?: readonly string[];
 }
 
 /** The re-weigh a reflection row's detail records, or null. Pure. */
@@ -100,7 +102,7 @@ export function reweighOf(detail: Record<string, unknown>): ReweighDetail | null
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
   const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-  return { offered: ids(rec["offered"]), ...(rec["felt"] === undefined ? {} : { felt: ids(rec["felt"]) }) };
+  return { offered: ids(rec["offered"]), ...(rec["felt"] === undefined ? {} : { felt: ids(rec["felt"]) }), ...(rec["ordinary"] === undefined ? {} : { ordinary: ids(rec["ordinary"]) }) };
 }
 
 /** One offered memory as the bundle shows it. */
@@ -116,8 +118,18 @@ export interface ReweighItem {
 
 /** What the reflection is told when some are offered (said only then). */
 export function reweighAsk(n: number): string {
-  return `- reweigh (once each, a few a night until none are left): ${String(n)} ${n === 1 ? "memory" : "memories"} about you or the two of you, from a stretch when feelings were written without how strong they were, so each sits at its word's ordinary strength. Read each (a line each; recall by id reads one whole) and, if you can tell, record how it feels to you now in feelings, with a level — level: faint, mild, ordinary, strong or overwhelming (or a strength 0-1). A feeling recorded now sets how strongly it is held, lower as well as higher: strong only for what really is. Passing one by is an answer and changes nothing; none is offered again. These do not count toward the feelings limit.`;
+  return `- reweigh (once each, a few a night until none are left): ${String(n)} ${n === 1 ? "memory" : "memories"} about you or the two of you, from a stretch when feelings were written without how strong they were, so each sits at its word's ordinary strength. For each you can tell, record how it feels to you now in feelings, with a level — level: faint, mild, strong or overwhelming (or a strength 0-1). A feeling recorded now sets how strongly it is held, lower as well as higher: strong only for what really is, and before you lower one, read it whole (recall by id), not from its line here. "ordinary", or leaving one out, is a pass: it stays as it is and nothing is written. None is offered again. These do not count toward the feelings limit.`;
 }
 
-/** The characters of one offered memory's line. CAL. */
+/** The characters of one offered memory's line, and of its feelings' words. CAL. */
 export const REWEIGH_LINE_CHARS = 300;
+export const REWEIGH_FEELINGS_CHARS = 120;
+
+/**
+ * THE SET RAN OUT (MW1b review): a store meta key, written the first time the
+ * offer comes back empty, after which the reflection no longer scans for it.
+ * The window is closed (`REWEIGH_WINDOW.UNTIL` is past), so a set that ran
+ * out does not grow back. Set to "1" by hand, it also stops one store's
+ * offer (hosted: one tenant).
+ */
+export const REWEIGH_DONE_KEY = "dream.reweigh.done";

@@ -79,6 +79,7 @@ import {
   TRAIT_CARRIED_BY_MAX_CHARS,
   isStoreError,
   readIntensifier,
+  readLevelMarks,
   readLevelWord,
   repairEmotion,
   rowToPhysics,
@@ -109,7 +110,7 @@ import { PAGE_STORIES_RULE, STORY_RESERVE_MIN_FREE, STORY_TAG, pageCraftRule, st
 import { readSelfPage } from "../self/page.js";
 import { LOOK_BACK_TUNABLES, lookBackAsk, lookBackDue, lookBackOf, sampleLookBack } from "./look-back.js";
 import type { LookBackItem } from "./look-back.js";
-import { REWEIGH_LINE_CHARS, inReweighWindow, onlyDefaultFeelings, orderReweigh, reweighAsk, reweighOf } from "./reweigh.js";
+import { REWEIGH_DONE_KEY, REWEIGH_FEELINGS_CHARS, REWEIGH_LINE_CHARS, inReweighWindow, onlyDefaultFeelings, orderReweigh, reweighAsk, reweighOf } from "./reweigh.js";
 import type { ReweighCandidate, ReweighItem } from "./reweigh.js";
 import type { ChapterEntry, EpisodeInView, EpisodesFit, ShownChapter } from "./slices.js";
 import { DREAM_TUNABLES } from "./tunables.js";
@@ -1516,6 +1517,7 @@ export class Reflections {
     // offered memory — so the offer never eats the night's own feelings.
     const reweighOffered = new Set(reweighOf(parseDetail(row.detail))?.offered ?? []);
     const reweighFelt = new Set(reweighOf(prior)?.felt ?? []);
+    const reweighAnswered = new Set([...reweighFelt, ...(reweighOf(prior)?.ordinary ?? [])]);
     const isReweigh = (f: PartResult): boolean => f.id !== null && reweighOffered.has(f.id);
     for (const f of (input.feelings ?? []).slice(0, 50)) {
       const fid = typeof f.id === "string" ? f.id : null;
@@ -1529,9 +1531,10 @@ export class Reflections {
           prefix: `on reflection, ${date}`,
           model: input.model ?? null,
           mine: recordedFeelings,
+          passOrdinary: reweighing,
           full: () =>
             reweighing
-              ? reweighFelt.has(fid) || feelings.some((x) => x.ok && x.reason !== "already-recorded" && x.id === fid)
+              ? reweighAnswered.has(fid) || feelings.some((x) => x.ok && x.reason !== "already-recorded" && x.id === fid)
                 ? `${fid} was offered to be re-weighed once, and this reflection already recorded how it feels now.`
                 : null
               : used("feelings") + feelings.filter((x) => x.ok && x.reason !== "already-recorded" && !isReweigh(x)).length >= T.LIMITS.feelings
@@ -2391,9 +2394,11 @@ export class Reflections {
     // THE RE-WEIGH (MW1b): what it was offered — the mark that keeps each
     // from being offered again — and which it felt now, across finishes.
     if (reweighOffered.size > 0) {
-      const felt = [...new Set([...reweighFelt, ...feelings.filter((f) => f.ok && f.reason !== "already-recorded" && isReweigh(f)).map((f) => f.id as string)])];
-      detail["reweigh"] = { offered: [...reweighOffered], felt };
-      this.record("reflection.reweigh", row.id, { offered: reweighOffered.size, felt: felt.length });
+      const felt = [...new Set([...reweighFelt, ...feelings.filter((f) => f.ok && f.reason === "recorded-later" && isReweigh(f)).map((f) => f.id as string)])];
+      // Answered "ordinary": a pass said in words, nothing written (MW1b review).
+      const ordinary = [...new Set([...(reweighOf(prior)?.ordinary ?? []), ...feelings.filter((f) => f.ok && f.reason === "passed" && isReweigh(f)).map((f) => f.id as string)])];
+      detail["reweigh"] = { offered: [...reweighOffered], felt, ...(ordinary.length > 0 ? { ordinary } : {}) };
+      this.record("reflection.reweigh", row.id, { offered: reweighOffered.size, felt: felt.length, ordinary: ordinary.length });
     }
     // The waiting core memories it was offered, and what it decided on the
     // core with why (2026-10-20): the next night's rotation and CHECK-AFTER read them.
@@ -4310,6 +4315,8 @@ export class Reflections {
   private reweighOffer(id: string, see: (mid: string) => { row: MemoryRow; whole: string; line: string } | null, skip: ReadonlySet<string>): ReweighItem[] {
     const cap = DREAM_TUNABLES.REWEIGH_PER_NIGHT;
     if (!(cap > 0)) return [];
+    // Ran out on an earlier night (or stopped by hand): no scan.
+    if (this.store.getMeta(REWEIGH_DONE_KEY) === "1") return [];
     const offered = new Set(
       this.store
         .reflections({ limit: 100_000 })
@@ -4330,13 +4337,21 @@ export class Reflections {
       const last = row.last_return_day ?? null;
       pool.push({ id: mid, spaced: last !== null && last - row.birth_day >= PHYSICS_TUNABLES.CORE_FAST_GAP_DAYS, uses: row.uses, createdAt: row.created_at ?? 0 });
     }
+    if (pool.length === 0) {
+      try {
+        this.store.setMeta(REWEIGH_DONE_KEY, "1");
+      } catch {
+        // Read-only (observer): it scans again next time, nothing else changes.
+      }
+      return [];
+    }
     return orderReweigh(pool, cap).map((mid) => {
       const v = see(mid) as { row: MemoryRow; line: string };
       const feelings = this.store
         .feelingsFor(mid)
         .map((f) => `${f.whose === "self" ? "self" : "owner"}: ${f.other_word ?? f.emotion}`)
         .join(", ");
-      return { id: mid, text: clipWire(v.line, REWEIGH_LINE_CHARS), learned: v.row.learned_on, feelings };
+      return { id: mid, text: clipWire(v.line, REWEIGH_LINE_CHARS), learned: v.row.learned_on, feelings: clipWire(feelings, REWEIGH_FEELINGS_CHARS) };
     });
   }
 
@@ -4534,6 +4549,8 @@ export class Reflections {
       readonly gate?: (r: MemoryRow) => { reason: string; detail: string } | null;
       /** The owner's feeling may be recorded later too (awake only); the reflection's are its own. */
       readonly whose?: "self" | "owner";
+      /** MW1b: a re-weigh's answer — an ordinary level, no number, is a pass and writes nothing. */
+      readonly passOrdinary?: boolean;
     },
   ): PartResult {
     const id = typeof f.id === "string" ? f.id : null;
@@ -4561,15 +4578,19 @@ export class Reflections {
     // again with the rest of carried_by.
     const sent = this.words(String(f.emotion ?? ""), o.session, CARRIED_BY_MAX_CHARS);
     if (!sent.ok) return { id, ok: false, reason: sent.reason, detail: `emotion: ${sent.detail}` };
-    const sentCarried = typeof f.carried_by === "string" ? f.carried_by : "";
-    const split = repairEmotion(sent.text, sentCarried);
+    // MW1's string form in the field (MW1b review): `joyful (strong)` — the
+    // level (and a core) read off the word, what follows it kept as nuance.
+    const marks = readLevelMarks(sent.text);
+    const sentWord = marks?.word ?? sent.text;
+    const sentCarried = [marks?.rest ?? "", typeof f.carried_by === "string" ? f.carried_by : ""].filter((x) => x.length > 0).join(" — ");
+    const split = repairEmotion(sentWord, sentCarried);
     const carried = this.words(split?.carriedBy ?? sentCarried, o.session, CARRIED_BY_MAX_CHARS, true);
     const strength = typeof f.strength === "number" && Number.isFinite(f.strength) ? Math.max(0, Math.min(1, f.strength)) : undefined;
     const valence = typeof f.valence === "number" && Number.isFinite(f.valence) ? Math.max(-1, Math.min(1, f.valence)) : undefined;
     // MW1: a level in words, or the words before the feeling that say how
     // much of it ("deeply moved": moved, strong) — the word kept.
-    let emotion = split?.emotion ?? sent.text;
-    let level = typeof f.level === "string" ? readLevelWord(f.level) : typeof f.strength === "string" ? readLevelWord(f.strength) : undefined;
+    let emotion = split?.emotion ?? sentWord;
+    let level = typeof f.level === "string" ? readLevelWord(f.level) : typeof f.strength === "string" ? readLevelWord(f.strength) : marks?.level;
     const lead = lookupWord(emotion) === undefined ? readIntensifier(emotion) : null;
     if (lead !== null && lookupWord(lead.word) !== undefined) {
       emotion = lead.word;
@@ -4583,7 +4604,7 @@ export class Reflections {
     const kept = strength === undefined && level === undefined && now > 0 ? Math.round(now * 1000) / 1000 : undefined;
     const feeling: FeelingInput = {
       whose: o.whose ?? "self",
-      core: typeof f.core === "string" ? f.core : "",
+      core: typeof f.core === "string" && f.core.length > 0 ? f.core : (marks?.core ?? ""),
       emotion,
       ...(strength === undefined && level !== undefined ? { level } : {}),
       ...(kept === undefined ? {} : { strength: kept }),
@@ -4593,6 +4614,13 @@ export class Reflections {
       ...(valence === undefined ? {} : { valence }),
       carriedBy: `${o.prefix}${carried.ok && carried.text.length > 0 ? `: ${carried.text}` : ""}`,
     };
+    // ORDINARY ON A RE-WEIGH IS A PASS (MW1b review): "ordinary" is the new
+    // word's default, and with the latest recording setting the weight it
+    // would quietly lower the memory (moved 0.5 answered "content, ordinary"
+    // fell to 0.25). Nothing is written; the offer is answered.
+    if (o.passOrdinary === true && strength === undefined && level === "ordinary") {
+      return { id, ok: true, reason: "passed", note: `ordinary on ${r.id} is a pass: it stays as strongly held as it is, and nothing was recorded.` };
+    }
     const same = sameFeeling(this.store, r.id, o.mine, feeling);
     if (same !== null) {
       return { id, ok: true, reason: "already-recorded", note: `${o.source === "reflection" ? "This reflection" : "This call"} already recorded that feeling on ${r.id} (${same}); nothing new was written.` };

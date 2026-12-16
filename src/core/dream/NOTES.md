@@ -1638,3 +1638,14 @@ learned 2026-10-01..2026-12-15 whose every feeling sits at its word's default, a
 - **Re-run with `level` published** (fresh copy, one night, opus): 12 offered, 12 answered, 0 passed, and every
   answer was a level word (each strength exactly a level's): ordinary 5, mild 3, faint 3, strong 1. Lowered 6, raised
   1, unchanged 5. "Ordinary" is the writer's way of passing in words: it changes nothing.
+- **Review round (2026-12-16).** "Ordinary" on an offered id is a pass: nothing is written and the id goes to
+  `detail.reweigh.ordinary`. Ordinary maps to the *new* word's default, so with latest-wins it lowered memories
+  ("content, ordinary" on a moved 0.5 fell to 0.25). The reflection's feelings now read MW1's string form in the
+  field (`emotion: "joyful (strong)"`, `store/feelings.ts#readLevelMarks`). The ask says to read a memory whole
+  before lowering it. The dream's feeling-now line offers only faint, mild and ordinary, since a dream only softens.
+  When the offer comes back empty, `dream.reweigh.done` is set and the scan stops for good: the window is closed, so
+  the set can't grow back.
+- **Simulated clocks.** A sim or benchmark store whose clock falls in 10-01..12-15 (the Wren sims) gets the offer too,
+  for rows written there with default feelings. That's harmless: at most one section a night until its own set runs
+  out, the same as a real store would get. A run that must not see it passes `--set dream.REWEIGH_PER_NIGHT=0`. No
+  "simulated clock" seam exists to key on, and I didn't add one.
