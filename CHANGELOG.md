@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.9 — 2026-12-15
+
+Feelings carry a strength again (faint, mild, strong, overwhelming), and the latest feeling recorded on a memory sets its weight, so an apology or new information can soften an old memory; a later feeling given no strength no longer lowers anything. Nothing is rewritten on upgrading, but a memory that already has a later feeling is read by it from now on, so a few memories carry less weight or stop counting as strongly felt. Fixed: transcript search, new in 0.4.8, could index nothing on the npm install: on a store with many captured turns, listing them ran past the background worker's time budget on every run (the author's indexed none). After upgrading, the worker catches up over its next several runs and uses more memory than usual while it does. Also: every old version of your counterpart's page is kept now, your rulings are no longer shown less after "no help" ratings, deleting a memory also takes its title off a chapter named after it, and recall reads a coming date as the coming one ("starting January 20", asked in December, is next month). Hosted: the online demo, clearer welcome and setup steps, and on claude.ai the factual starter notes only, plainer tool descriptions and a first meeting offered once. No store-format change (store v15, cache v7), nothing migrated, and no `counterparts connect`: after upgrading, restart the dashboard and every open Claude Code session. Going back to 0.4.8 is a reinstall with no store restore: `counterparts disconnect`, 0.4.8's install, then `counterparts connect`. 0.4.8 reads feelings its old way again, and its nightly cleanup deletes page versions older than 90 days.
 
 - **Hosted: the welcome email says how big connecting is, and the claude.ai plugin is an optional step on the account page.** The welcome no longer says "the one thing left"; it says connecting takes a few short steps and that the account page walks through each one, for claude.ai, ChatGPT or Gemini (beta). On the account page the plugin's download moves out of the closed "Your account" fold to an optional step after those four, in plain words that it is web only and doesn't replace the connector or the instructions; it shows only the Download button. The keys, "Make a key" and revoke stay in the fold, under "Plugin keys", and say you can have up to 5 keys. After a download the page reloads a moment later so the key it made is in the list.
 - **A disagreement no longer takes the date of the memory it disputes.** Saving a memory that
@@ -85,6 +87,16 @@
   the store format is unchanged, but a memory that already has a feeling recorded later is read by that
   feeling from now on: on the author's store that lowers the weight of 16 memories (5 of them already core,
   which stays) and takes "strongly felt" from 10 others.
+- **Transcript search indexes again.** On the npm install, 0.4.8's background worker listed every captured
+  turn, with its secrets redacted, before reading any session, and that listing alone outlasted the run's
+  three-second budget on a store with many of them (about 10,000 on the author's), so the search copy stayed empty. The listing now reads what is stored and makes a
+  session's turns only when it is indexed. The backlog drains over the worker's next several runs, then a run
+  with nothing new costs about 50 ms.
+- **Recall reads coming dates and month anchors better.** A question about something planned or upcoming
+  reads a day or month with no year as the coming one when that is nearer. A past window with nothing in it
+  and nothing before it shows its best few from just after it, saying so. An event dated to a month or a
+  range anchors the whole of it. A chapter title that runs to a paragraph keeps its first clause as the
+  title, and the rest moves to the chapter's text.
 
 ## 0.4.8 — 2026-12-10
 
