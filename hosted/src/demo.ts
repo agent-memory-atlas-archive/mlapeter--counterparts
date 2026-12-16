@@ -15,6 +15,7 @@
  *   POST /demo/turn        {text, proof?, website?} → {reply, kept, help, left}
  *   POST /demo/new         a new conversation: empty context, an opener from memory
  *   POST /demo/erase       this visitor's store, chat text and cookie, erased now
+ *   POST /demo/keep        "Keep this one" (D2): → {url}, the app's own sign-up page to go to
  *
  * WHO A VISITOR IS: a random cookie (HttpOnly, Secure, SameSite=Lax, 14 days, host-only on
  * app.counterparts.ai), and a person made by `Accounts#signUpWithIdentity` with identity
@@ -47,6 +48,24 @@
  * 14 days after their last message (the sweep, on the app's timer), or at once by "Erase
  * this now". So a real account's "keeps no transcript" stays true.
  *
+ * KEEP THIS ONE (DEMO D2, Mike 12-15: "Keep" is in v0; an address that has an account signs in and the demo's
+ * memories stay behind). No new way in: `POST /demo/keep` only marks the visitor as keeping (refused, like erase,
+ * while a turn answers) and sends the browser to the app's sign-up page, `/login?r=demo&keep=1`. Once that page has
+ * sent a link for it (within `DEMO_KEEP_ASK_MS`), and for as long as the link lives, the visitor's turns and new
+ * conversations are refused, so nothing writes their store when it moves; a turn before then calls the keep off. A link the sign-up page sends from that
+ * browser is tied to the visitor (`keep_links`, by the link's id, so the emailed link and the typed code both finish
+ * it, in any browser). At the press, `finishKeep`:
+ *   - a NEW account (`created`): the memories the panel lists that are still live in the demo store are copied into
+ *     the account's own store (written there as rows, so nothing else of the demo store comes: no recall it was
+ *     asked, no session, no chat text, which was never in it), after the sign-up's own backup hook, so they are
+ *     backed up as every account's are. Then the visitor is erased as "Erase this now" erases them: chat text first,
+ *     the demo store, the person and its kind, the visitors row. `signup_source` is `demo` (the page sets it).
+ *   - an address that HAS an account: signed in, and nothing of the demo moves or goes; the account page says so.
+ *   - a press from a browser that doesn't carry the visitor's demo cookie: signed up or in all the same, nothing of
+ *     the demo moves or goes (the #1005 review: no visitor-steered rows into a stranger's store).
+ * Moved rows are marked `meta.movedFrom = "demo"`, `said_by = inferred`, no claimed salience: never the owner's own words.
+ *   - a demo erased meanwhile (or erasing): a plain new account; the page says so.
+ *
  * THE CRISIS CHECK (plan §5, ported from the living journal's `safety.ts`): one small call
  * per message, raced against 3 seconds beside the turn; RISK returns the help lines with
  * the reply. Never a notifier: nothing is sent anywhere.
@@ -59,6 +78,7 @@ import { join } from "node:path";
 import { CLAUDE_CODE_BUDGET_BYTES } from "../../src/adapters/config.js";
 import { openDb } from "../../src/core/store/db.js";
 import type { Db } from "../../src/core/store/db.js";
+import type { PutInput } from "../../src/core/store/shapes.js";
 import type { Accounts } from "./accounts.js";
 import type { Mailer } from "./egress.js";
 import { storeBytes } from "./limits.js";
@@ -166,7 +186,34 @@ export const DEMO_WORDS = {
   full: "Today's demo places are taken. Come back tomorrow, or make your own counterpart now.",
   tooLong: "That's longer than the demo takes. Try something shorter.",
   noVisitor: "There's no demo conversation here yet. Say something first.",
+  keeping: "You're keeping this one: finish signing up from the email we sent, and your counterpart's memories come with you.",
+  keepAsked: "Keeping this one: sign up on the next page, and your counterpart's memories come with you.",
 } as const;
+
+/** How long a "Keep this one" waits for the sign-up page to send a link; then as long as that link lives. */
+export const DEMO_KEEP_ASK_MS = 30 * 60 * 1000;
+
+/** What became of the demo a "Keep this one" sign-in was tied to (`Demo#finishKeep`). */
+export type KeepOutcome = "moved" | "left" | "elsewhere" | "gone" | "failed";
+
+/** The account page's line for each (`pages.ts`, `/account?from=demo-<outcome>`). */
+export const DEMO_KEEP_WORDS: Readonly<Record<KeepOutcome, string>> = {
+  moved: "Your counterpart's memories from the demo are here now. The demo conversation itself was deleted; only the memories came.",
+  left: "This email already has an account, so you're signed in to it. The demo's memories stayed behind in the demo, which is erased 14 days after your last message there.",
+  elsewhere: "Your demo's memories stayed in the demo: they only move in the browser you chatted in. Sign in from that browser within 14 days to bring them.",
+  gone: "The demo was erased before you finished, so your account starts fresh.",
+  failed: "Your account is ready, but the demo's memories didn't come across. The demo is still there for 14 days after your last message.",
+};
+
+/** The "check your email" page's line in the keeping browser (the same for every address). */
+export const DEMO_KEEP_SENT_WORDS = "Open the link on this browser, or type the code here, to bring your demo's memories.";
+
+/** The sign-in email's line when its link is tied to a keep (every sent link from a keeping browser, member or not). */
+export const DEMO_KEEP_MAIL_WORDS = "If you asked for this from the demo, open it in the browser you chatted in.";
+
+/** The sign-up page's line for a visitor who pressed "Keep this one" (the same for every address). */
+export const DEMO_KEEP_LOGIN_WORDS =
+  "Your counterpart's memories from the demo come with you to your new account; the demo conversation itself is deleted. If this email already has an account, you'll be signed in to it and the demo's memories stay behind.";
 
 /**
  * Help lines shown with a reply the crisis check flagged (ported from the journal's `safety.ts#HELP`, which carries its
@@ -253,6 +300,20 @@ CREATE TABLE IF NOT EXISTS kept (
   text TEXT NOT NULL,
   at INTEGER NOT NULL,
   PRIMARY KEY (person_id, memory_id)
+);
+CREATE TABLE IF NOT EXISTS keeping (
+  person_id TEXT PRIMARY KEY,
+  until INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS keep_links (
+  link_id TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL,
+  until INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS keep_later (
+  person_id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  until INTEGER NOT NULL
 );
 `;
 
@@ -816,6 +877,7 @@ export class Demo {
       if (url.pathname === "/demo/turn") await this.turn(req, res, body);
       else if (url.pathname === "/demo/new") await this.newConversation(req, res);
       else if (url.pathname === "/demo/erase") await this.erase(req, res);
+      else if (url.pathname === "/demo/keep") this.keep(req, res);
       else this.json(req, res, 404, { error: "not-found" });
       return true;
     } catch (err) {
@@ -834,7 +896,7 @@ export class Demo {
     const v = this.visitorOf(req);
     if (v === null) return { state, visitor: false, ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
     const lines = this.lines(v);
-    return { state, visitor: true, conversation: v.conversation, lines, kept: this.kept(v.person_id), left: this.left(v), ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
+    return { state, visitor: true, conversation: v.conversation, lines, kept: this.kept(v.person_id), left: this.left(v), keeping: this.keepingNow(v.person_id), ...(state === "on" ? {} : { said: state === "resting" ? DEMO_WORDS.resting : DEMO_WORDS.off }) };
   }
 
   private refuseUnlessOn(req: IncomingMessage, res: ServerResponse): boolean {
@@ -885,6 +947,7 @@ export class Demo {
       hold = null;
     };
     if (this.busy.has(v.person_id)) return release(), this.json(req, res, 429, { error: "busy", reply: DEMO_WORDS.busy });
+    if (this.keepFrozen(v.person_id)) return release(), this.json(req, res, 409, { error: "keeping", reply: DEMO_WORDS.keeping });
     if (v.day_messages >= this.caps.messagesPerDay) return release(), this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.limitVisitor, left: this.left(v) });
     if (!this.ipMessages.take(ip)) return release(), this.json(req, res, 429, { error: "limit-address", reply: DEMO_WORDS.limitAddress });
     this.busy.add(v.person_id);
@@ -956,6 +1019,7 @@ export class Demo {
     const v = this.visitorOf(req);
     if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
     if (this.busy.has(v.person_id)) return this.json(req, res, 429, { error: "busy", reply: DEMO_WORDS.busy });
+    if (this.keepFrozen(v.person_id)) return this.json(req, res, 409, { error: "keeping", reply: DEMO_WORDS.keeping });
     if (v.day_news >= this.caps.newPerDay) return this.json(req, res, 429, { error: "limit", reply: DEMO_WORDS.newLimit, left: this.left(v) });
     this.busy.add(v.person_id);
     try {
@@ -1022,12 +1086,224 @@ export class Demo {
     this.db.transaction(() => {
       this.db.run("DELETE FROM lines WHERE person_id = ?", personId);
       this.db.run("DELETE FROM kept WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM keep_links WHERE person_id = ?", personId);
+      this.db.run("DELETE FROM keep_later WHERE person_id = ?", personId);
       this.db.run("UPDATE visitors SET wake = NULL, session = NULL WHERE person_id = ?", personId);
     });
     await this.deps.deleteAccount(personId);
     this.deps.accounts.forgetDemo(personId);
     this.db.run("DELETE FROM visitors WHERE person_id = ?", personId);
     this.event("demo.erased");
+  }
+
+  // ── keep this one (DEMO D2) ──────────────────────────────────────────────
+
+  private report(err: unknown): void {
+    try {
+      this.deps.onError?.(err);
+    } catch {
+      /* a log, not a gate */
+    }
+  }
+
+  /** Is a "Keep this one" of this visitor's pending (asked, or a link sent for it still alive)? */
+  private keepingNow(personId: string): boolean {
+    return this.db.get<{ n: number }>("SELECT 1 AS n FROM keeping WHERE person_id = ? AND until > ?", personId, this.now()) !== undefined;
+  }
+
+  /**
+   * Is this visitor held still for a keep? Only once a link is out for it: then nothing may write the store before the
+   * press moves it. A keep with no link sent yet (they pressed Keep and came back to talk) is called off here instead,
+   * so a visitor is never held for nothing.
+   */
+  private keepFrozen(personId: string): boolean {
+    if (!this.keepingNow(personId)) return false;
+    if (this.db.get<{ n: number }>("SELECT 1 AS n FROM keep_links WHERE person_id = ? AND until > ?", personId, this.now()) !== undefined) return true;
+    this.db.run("DELETE FROM keeping WHERE person_id = ?", personId);
+    return false;
+  }
+
+  /** `POST /demo/keep`: refused while a turn answers (as erase is); else marked, and where to sign up. Works resting or off too. */
+  private keep(req: IncomingMessage, res: ServerResponse): void {
+    const v = this.visitorOf(req);
+    if (v === null) return this.json(req, res, 404, { error: "no-visitor", reply: DEMO_WORDS.noVisitor });
+    if (this.busy.has(v.person_id)) return this.json(req, res, 409, { error: "busy", reply: DEMO_WORDS.busy });
+    this.db.run("INSERT INTO keeping (person_id, until) VALUES (?, ?) ON CONFLICT (person_id) DO UPDATE SET until = max(until, excluded.until)", v.person_id, this.now() + DEMO_KEEP_ASK_MS);
+    this.count("keep-asked");
+    this.json(req, res, 200, { keeping: true, url: `${this.deps.publicOrigin}/login?r=demo&keep=1`, reply: DEMO_WORDS.keepAsked });
+  }
+
+  /** The visitor this request's demo cookie names, when they pressed "Keep this one" and it is still pending; else null. */
+  keepPending(req: IncomingMessage): string | null {
+    const v = this.visitorOf(req);
+    return v !== null && this.keepingNow(v.person_id) ? v.person_id : null;
+  }
+
+  /** A sign-up link was sent for this visitor's keep: tied to it until the link dies, and the keep held as long. */
+  bindKeep(personId: string, linkId: string, until: number): void {
+    this.db.transaction(() => {
+      this.db.run("INSERT INTO keep_links (link_id, person_id, until) VALUES (?, ?, ?) ON CONFLICT (link_id) DO NOTHING", linkId, personId, until);
+      this.db.run("UPDATE keeping SET until = max(until, ?) WHERE person_id = ?", until, personId);
+    });
+  }
+
+  /**
+   * SIGNED IN BY A LINK (`pages.ts#signIn`): if it was tied to a demo's keep, what became of that demo; else null.
+   * The keep is used up whatever happens (every link tied to it), so a second link's press is a plain sign-in.
+   */
+  async finishKeep(req: IncomingMessage, linkId: string, personId: string, created: boolean): Promise<KeepOutcome | null> {
+    const tie = this.db.get<{ person_id: string }>("SELECT person_id FROM keep_links WHERE link_id = ?", linkId);
+    if (tie === undefined) return this.keepLater(req, personId);
+    const demoId = tie.person_id;
+    // THE PRESS MUST COME FROM THE BROWSER THAT CHATTED (#1005 security review): its demo cookie names this visitor.
+    // Otherwise a visitor could type a stranger's address and, on that stranger's press, put rows the visitor steered
+    // ("the owner said ...") into the stranger's store: a lasting prompt injection. Read before the keep rows go.
+    const here = this.keepPending(req) === demoId;
+    this.db.transaction(() => {
+      this.db.run("DELETE FROM keep_links WHERE person_id = ?", demoId);
+      this.db.run("DELETE FROM keeping WHERE person_id = ?", demoId);
+    });
+    if (!created && here && this.db.get<{ account_id: string }>("SELECT account_id FROM keep_later WHERE person_id = ? AND until > ?", demoId, this.now())?.account_id === personId) {
+      // Keep pressed again after a press elsewhere made this very account: the move, as the later sign-in would do it.
+      for (let i = 0; i < 20 && this.busy.has(demoId); i++) await new Promise((r) => setTimeout(r, 100));
+      // Still answering: keep the record, so the next sign-in from this browser can still move them.
+      if (this.busy.has(demoId)) return "gone";
+      this.db.run("DELETE FROM keep_later WHERE person_id = ?", demoId);
+      this.count("keep-later");
+      return this.moveTo(demoId, personId);
+    }
+    if (!created) {
+      // Mike 12-15 (a): an address that has an account signs in, and the demo's memories stay behind.
+      this.count("keep-left");
+      return "left";
+    }
+    if (!here) {
+      // Signed up all the same; the demo is left as it was (and free to talk again). The account this keep made is
+      // remembered for the demo's 14 days: a later sign-in to exactly it, from the chatting browser, finishes the move.
+      this.db.run(
+        "INSERT INTO keep_later (person_id, account_id, until) VALUES (?, ?, ?) ON CONFLICT (person_id) DO UPDATE SET account_id = excluded.account_id, until = excluded.until",
+        demoId,
+        personId,
+        this.now() + DEMO_KEEP_MS,
+      );
+      this.count("keep-elsewhere");
+      return "elsewhere";
+    }
+    // No turn starts while a keep is pending, so a busy visitor here is one being erased (by "Erase this now" or the
+    // sweep). A moment's wait, then it is gone.
+    for (let i = 0; i < 20 && this.busy.has(demoId); i++) await new Promise((r) => setTimeout(r, 100));
+    if (this.busy.has(demoId)) return "gone";
+    return this.moveTo(demoId, personId);
+  }
+
+  /**
+   * THE MOVE FINISHED LATER (#1005 round 3): a keep pressed in another browser made this account. Signed in to
+   * exactly that account, from the browser whose demo cookie is that visitor's, within 14 days: the move, as at a
+   * press. Never into an account the keep didn't make. A visitor busy answering a turn waits for the next sign-in.
+   */
+  private async keepLater(req: IncomingMessage, personId: string): Promise<KeepOutcome | null> {
+    const v = this.visitorOf(req);
+    if (v === null) return null;
+    const later = this.db.get<{ account_id: string }>("SELECT account_id FROM keep_later WHERE person_id = ? AND until > ?", v.person_id, this.now());
+    if (later === undefined || later.account_id !== personId || this.busy.has(v.person_id)) return null;
+    this.db.run("DELETE FROM keep_later WHERE person_id = ?", v.person_id);
+    this.count("keep-later");
+    return this.moveTo(v.person_id, personId);
+  }
+
+  /** The demo's memories into this account's store, then the demo erased (`finishKeep`'s and `keepLater`'s). */
+  private async moveTo(demoId: string, personId: string): Promise<KeepOutcome> {
+    const v = this.db.get<VisitorRow>("SELECT * FROM visitors WHERE person_id = ?", demoId);
+    if (v === undefined || !this.live(v)) return "gone";
+    const to = this.deps.accounts.person(personId)?.storeId ?? null;
+    if (to === null || this.deps.accounts.kindOf(personId) !== null) return "failed";
+    // Held busy from the copy through the erase: no erase or turn of theirs runs in between.
+    this.busy.add(demoId);
+    try {
+      try {
+        const rows = await this.keptRows(v);
+        if (rows.length > 0) {
+          await this.deps.tenants.withTenant(to, {}, (t, server) =>
+            t.serial(async () => {
+              const store = server.counterpart.store;
+              store.putMany(rows, { isolate: true });
+              // Every one landed (a row already there from a try cut short counts), or the demo is left as it was.
+              const missing = rows.filter((r) => store.row(r.id!) === undefined).length;
+              if (missing > 0) throw new Error(`demo keep: ${String(missing)} of ${String(rows.length)} memories did not land`);
+            }),
+          );
+        }
+      } catch (err) {
+        this.report(err);
+        return "failed";
+      }
+      // Every row landed: the move is done. An erase that fails after is left to the sweep (its last message dated
+      // long ago, so the next tick takes it); the chat text goes first either way.
+      try {
+        await this.eraseHeld(demoId);
+      } catch (err) {
+        this.report(err);
+        try {
+          this.db.run("UPDATE visitors SET last_at = 0 WHERE person_id = ?", demoId);
+        } catch {
+          /* the 14 days still come */
+        }
+      }
+    } finally {
+      this.busy.delete(demoId);
+    }
+    try {
+      this.db.get("PRAGMA wal_checkpoint(TRUNCATE)");
+    } catch {
+      /* the next erase folds it */
+    }
+    this.count("kept");
+    return "moved";
+  }
+
+  /**
+   * What moves: each memory the panel lists that is still live in the demo store (not deleted, held, archived or
+   * replaced: `woken`'s test), read from the store's own row (the panel's text is cut at 1,000 characters), as a new
+   * row for the account's store. Its words and what the writer said about it come; nothing that ties it to the demo
+   * (the session it was written in, its meta) does. The id is the same, so a second copy of it is skipped, not doubled.
+   */
+  private async keptRows(v: VisitorRow): Promise<PutInput[]> {
+    const ids = this.kept(v.person_id).map((k) => k.id);
+    if (ids.length === 0) return [];
+    return this.deps.tenants.withTenant(v.store_id, {}, (t, server) =>
+      t.serial(async () => {
+        if (!this.live(v)) throw new DemoGone();
+        const store = server.counterpart.store;
+        const out: PutInput[] = [];
+        for (const id of ids) {
+          const row = store.row(id);
+          if (row === undefined || row.type !== "memory" || row.archived !== 0 || row.superseded_by !== null || store.isHeld(id)) continue;
+          out.push({
+            id: row.id,
+            type: row.type,
+            kind: row.kind,
+            body: row.body,
+            ...(row.title === null ? {} : { title: row.title }),
+            learnedOn: row.learned_on,
+            ...(row.happened_on === null ? {} : { happenedOn: row.happened_on }),
+            ...(row.event_date === null ? {} : { eventDate: row.event_date }),
+            ...(row.model === null ? {} : { model: row.model }),
+            // The writer's claim of salience is not carried: the demo's writer was steered by an anonymous visitor.
+            salience: { novelty: row.novelty, relevance: row.relevance, emotional: row.emotional, predictive: row.predictive, claimed: null },
+            meta: { movedFrom: "demo" },
+            ...(row.source === null ? {} : { source: row.source as PutInput["source"] }),
+            ...(row.about === null ? {} : { about: row.about as PutInput["about"] }),
+            ...(row.about_by === null ? {} : { aboutBy: row.about_by as PutInput["aboutBy"] }),
+            ...(row.occurred_on == null ? {} : { occurredOn: row.occurred_on }),
+            // Never read as the owner's own words or the self's: a demo model wrote it from an unverified chat.
+            saidBy: "inferred",
+            ...(row.status == null ? {} : { status: row.status as PutInput["status"] }),
+          });
+        }
+        return out;
+      }),
+    );
   }
 
   /**
@@ -1059,6 +1335,10 @@ export class Demo {
         // Chat text whose visitor row is gone (an erase cut off between its writes).
         this.db.run("DELETE FROM lines WHERE person_id NOT IN (SELECT person_id FROM visitors)");
         this.db.run("DELETE FROM kept WHERE person_id NOT IN (SELECT person_id FROM visitors)");
+        // A keep never finished, once its last link has died.
+        this.db.run("DELETE FROM keeping WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
+        this.db.run("DELETE FROM keep_links WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
+        this.db.run("DELETE FROM keep_later WHERE until <= ? OR person_id NOT IN (SELECT person_id FROM visitors)", this.now());
       });
       let erased = 0;
       for (const personId of due) {

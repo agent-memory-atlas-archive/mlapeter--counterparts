@@ -42,6 +42,8 @@ import { HOOKS_KEYS_MAX, HOOKS_KEY_LABEL_MAX } from "./hooks-keys.js";
 import type { HooksKeyView, IssueResult } from "./hooks-keys.js";
 import type { Mailer } from "./egress.js";
 import { signInMail } from "./email.js";
+import { DEMO_KEEP_LOGIN_WORDS, DEMO_KEEP_MAIL_WORDS, DEMO_KEEP_SENT_WORDS, DEMO_KEEP_WORDS } from "./demo.js";
+import type { KeepOutcome } from "./demo.js";
 import type { Route } from "./server.js";
 import { foxHtml, sceneHtml } from "./fox.js";
 import { MOVE_IN_WORDS } from "./move-in.js";
@@ -84,6 +86,20 @@ export interface PagesOptions {
   readonly onSignup?: (personId: string, storeId: string) => Promise<void>;
   /** A sign-up made a person (AL1: the spots alert's check). Not awaited; a throw is swallowed. */
   readonly onCreated?: (personId: string) => void;
+  /**
+   * DEMO D2, "KEEP THIS ONE": the /try/ demo's side of a sign-up (`demo.ts`). This sign-in page is the way in, as it
+   * is for everyone; the demo only ties a link it sends to the visitor who asked to keep their demo, and moves that
+   * visitor's memories at the press. Absent: no demo.
+   *   `pending`: the visitor this browser's demo cookie names, if they pressed Keep in the last half hour; else null.
+   *   `bind`: a link was sent for that visitor's keep.
+   *   `finish`: signed in by a link (this request is the press); what became of the demo it was tied to, or null
+   *   when it was tied to none. The memories move only when this browser's demo cookie names that visitor.
+   */
+  readonly keep?: {
+    pending(req: IncomingMessage): string | null;
+    bind(demoPersonId: string, linkId: string, until: number): void;
+    finish(req: IncomingMessage, linkId: string, personId: string, created: boolean): Promise<KeepOutcome | null>;
+  };
   /**
    * EM1: a sign-up made a person: its welcome email, once (`onboarding.ts`). The send is not awaited; a throw is
    * swallowed. DIR3: `signIn` first awaits one local read (`pendingClaudeAi`) when `next` is an Allow page.
@@ -1006,8 +1022,17 @@ ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtm
     }
   };
 
+  /** DEMO D2: the demo visitor this browser is keeping, or null; never a throw on the sign-in page's way. */
+  const keepOf = (req: IncomingMessage): string | null => {
+    try {
+      return opts.keep?.pending(req) ?? null;
+    } catch {
+      return null;
+    }
+  };
+
   /** Signed in by a link's press or a code: the sign-up's hooks, one session for this browser, and on to `next`. */
-  const signIn = async (req: IncomingMessage, res: ServerResponse, used: { personId: string; created: boolean }, next: string): Promise<void> => {
+  const signIn = async (req: IncomingMessage, res: ServerResponse, used: { personId: string; created: boolean; linkId?: string }, next: string): Promise<void> => {
     if (used.created) {
       try {
         opts.onCreated?.(used.personId);
@@ -1032,10 +1057,22 @@ ${why(`<p class="muted">${escapeHtml(details)}</p>\n<p class="muted">${escapeHtm
         await opts.onSignup(used.personId, storeId).catch(() => opts.accounts.audit(used.personId, storeId, "signup.backup.failed", null));
       }
     }
+    // DEMO D2: a link tied to a demo's "Keep this one". After the sign-up's own hooks (its store's key and backup), so
+    // the memories land in a store that is backed up. The account page says what happened.
+    let kept: KeepOutcome | null = null;
+    if (opts.keep !== undefined && used.linkId !== undefined) {
+      try {
+        kept = await opts.keep.finish(req, used.linkId, used.personId, used.created);
+      } catch {
+        // Never a demo line for a sign-in whose link may have nothing to do with the demo.
+        kept = null;
+      }
+    }
     // A session this browser already carried ends here: one browser, one session row.
     opts.accounts.endSession(parseCookies(req).get(names.session) ?? null);
     const session = opts.accounts.startSession(used.personId);
-    redirect(res, await landing(used.personId, next), { "Set-Cookie": cookie(names.session, session, { secure: names.secure, maxAgeS: SESSION_MAX_AGE_S }) });
+    // The line rides the account page; a sign-in headed elsewhere (an OAuth Allow page) keeps going there.
+    redirect(res, kept !== null && next === "/account" ? `/account?from=demo-${kept}` : await landing(used.personId, next), { "Set-Cookie": cookie(names.session, session, { secure: names.secure, maxAgeS: SESSION_MAX_AGE_S }) });
   };
 
   /**
@@ -1104,8 +1141,10 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
     }
     if (p === "/login" && req.method === "GET") {
       const browser = browserOf(req, res);
+      // DEMO D2: a demo's "Keep this one" gets the form even here, so someone signed in to another account can keep it.
+      const keeping = url.searchParams.get("keep") === "1" && keepOf(req) !== null;
       const signedIn = personOf(req);
-      if (signedIn !== null) {
+      if (signedIn !== null && !keeping) {
         redirect(res, await landing(signedIn, safeNext(url.searchParams.get("next"))));
         return true;
       }
@@ -1132,6 +1171,9 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         const label = (await opts.pendingLabel?.(allowUid).catch(() => null)) ?? null;
         notice = label === null ? SWITCH_WORDS_ANY : switchWords(label);
       }
+      // DEMO D2: a visitor who pressed "Keep this one" is told, before they type, what happens either way (the same
+      // words for every address: nothing here says whether one has an account).
+      if (notice === "" && keeping) notice = DEMO_KEEP_LOGIN_WORDS;
       loginForm(res, browser, next, 200, notice, from, "", signUpHeading(req, from), inviteField(q.get("invite") === "1", next));
       return true;
     }
@@ -1172,8 +1214,20 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       // The email cap (EC1), read before the ask, with nothing awaited between here and the ask, so it agrees
       // with the ask. Since WARM2 it applies whatever the spots say (sign-up never closes).
       const busy = opts.accounts.emailCap().reached;
-      const from = cleanAttribution({ r: form.get("r"), ref: form.get("ref"), land: form.get("land") });
+      // DEMO D2: this browser's demo visitor pressed "Keep this one": a sign-up from here is the demo's, whatever the URL said.
+      const keepFor = keepOf(req);
+      const asked0 = cleanAttribution({ r: form.get("r"), ref: form.get("ref"), land: form.get("land") });
+      const from: Attribution = keepFor === null ? asked0 : { ...asked0, source: "demo" };
       const asked = opts.accounts.requestLink({ email: form.get("email"), inviteCode: form.get("invite"), timeZone: form.get("tz"), browser: browser!, attribution: from });
+      // Tied to the demo for as long as the link lives; the press finishes it (`signIn`). Every sent link, member or
+      // not: the page reads the same either way.
+      if (keepFor !== null && asked.send) {
+        try {
+          opts.keep?.bind(keepFor, asked.linkId, now() + LINK_MS);
+        } catch {
+          /* the sign-up goes on; its press finds no keep, and the demo stays */
+        }
+      }
       if (!asked.send && asked.reason === "bad-email") {
         // Said back with what was typed (escaped, and only to the browser that typed it), so a typo is fixed, not retyped.
         loginForm(res, browser!, next, 400, "That doesn't look like an email address — check it and try again.", from, (form.get("email") ?? "").slice(0, 320), signUpHeading(req, from), inviteField(form.get("invite") !== null, next));
@@ -1186,7 +1240,7 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
         // or the page would say who has an account by how long it took.
         // Styled HTML with its plain text beside it (OB1); the link, code and expiry are the same in both.
         void opts.mailer
-          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes }) })
+          .send({ to: asked.to, ...signInMail({ signUp: asked.signUp, link, code: asked.code, minutes, ...(keepFor === null ? {} : { note: DEMO_KEEP_MAIL_WORDS }) }) })
           .catch(() => {
             // The page says the same thing either way; the failure is the operator's to see.
             try {
@@ -1203,9 +1257,11 @@ ${why(`<p class="muted">Your account and memory are locked until then: your memo
       // A Send again answered while busy (re-review of #923): its ask may have been refused, and a refused ask's dead
       // row is the browser's newest, so no code would work here. Said the same to everyone (busy is per request), no
       // code box: the first email's link is a token of its own and still works.
-      if (busy && form.get("again") === "1" && box.email.length > 0) sentPage(res, busyAgainLead(box.email), box, 200, SENT_WORDS_BUSY, true, false);
-      else if (busy) sentPage(res, busyLead(box.email), box, 200, SENT_WORDS_BUSY);
-      else sentPage(res, form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : sentLead(box.email), box);
+      // DEMO D2: in the keeping browser, where to finish so the memories come (for every address alike).
+      const keepLine = keepFor === null ? "" : `\n<p><strong>${escapeHtml(DEMO_KEEP_SENT_WORDS)}</strong></p>`;
+      if (busy && form.get("again") === "1" && box.email.length > 0) sentPage(res, busyAgainLead(box.email) + keepLine, box, 200, SENT_WORDS_BUSY, true, false);
+      else if (busy) sentPage(res, busyLead(box.email) + keepLine, box, 200, SENT_WORDS_BUSY);
+      else sentPage(res, (form.get("again") === "1" && box.email.length > 0 ? againLead(box.email) : sentLead(box.email)) + keepLine, box);
       return true;
     }
     if (p === "/login/code" && req.method === "POST") {
@@ -1352,7 +1408,13 @@ ${switching}${form}`,
 <form method="post" action="/logout"><input type="hidden" name="csrf" value="${token}"><button type="submit">Sign out</button></form></div>
 `;
       const privacy = `<h2 id="privacy">What we keep, and your choices</h2>\n${BETA_NOTE_HTML}`;
-      const elsewhereLine = elsewhere ? `<p><strong>Signed in here. To finish connecting, go back to the browser where you started.</strong></p>\n` : "";
+      // DEMO D2: what became of the demo a "Keep this one" sign-in was tied to (`signIn`).
+      const demoFrom = /^demo-(moved|left|elsewhere|gone|failed)$/.exec(url.searchParams.get("from") ?? "")?.[1] as KeepOutcome | undefined;
+      const elsewhereLine = elsewhere
+        ? `<p><strong>Signed in here. To finish connecting, go back to the browser where you started.</strong></p>\n`
+        : demoFrom === undefined
+          ? ""
+          : `<p><strong>${escapeHtml(DEMO_KEEP_WORDS[demoFrom])}</strong></p>\n`;
       const hooksKeys = opts.hooksKeys === undefined ? [] : opts.hooksKeys.list(personId);
       // WALK6 (12-11): the plugin is an optional step AFTER the four claude.ai steps, with only the Download button;
       // "Make a key" and the keys stay in the closed "Your account" fold (under "Plugin keys"). A connected person has no

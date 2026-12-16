@@ -1540,3 +1540,36 @@ before EM1 deploys.
   priced as the model that answered.
 - **Not verified against the live API:** no key on the machine it was built on. Everything here runs on a scripted model.
 
+
+## DEMO D2 (2026-12-15): "Keep this one"
+
+- **The sign-up page is the way in, not the demo.** The site's Keep sends the browser to `/login?r=demo&keep=1`, so
+  the email cap, the per-address limits, the code box, Send again and the same-browser auto press all come as they
+  are, and the page reads the same for every address (no account oracle). The demo only marks the visitor
+  (`keeping`) and ties the sent link to them (`keep_links`, in `demo.sqlite`, by the login link's row id).
+- **A sent link freezes the visitor.** Once the sign-up page has sent a link for a keep (within 30 minutes of
+  Keep), turns and new conversations are refused for as long as that link lives, so no turn can be writing the store
+  when it moves. A turn before any link is sent calls the keep off instead, so nobody is held for nothing. A busy
+  visitor at the press is therefore one being erased; the move waits two seconds, then reads it gone.
+- **The move checks itself.** Every row must be in the account's store before the demo is erased; if one is
+  missing the page says "didn't come across" and the demo stays (no retry: the address now has an account).
+- **Rows, not the file.** The move writes each still-live panel memory as a new row (`putMany`, same id, `isolate`)
+  into the account's store: its words, title, dates, salience and the writer's marks; not its session, meta or
+  feelings. Copying the store file would carry what else a demo store holds (its sessions, recall's traces). The
+  moved rows are embedded by the account's worker as any new row is.
+- **Only the chatting browser moves them (#1005 security review).** A visitor can steer the demo's model into
+  writing "the owner said ..." rows; moved into a stranger's store, those would be a lasting prompt injection. So the
+  move happens only when the press (link or code) carries the demo cookie of the visitor the link is tied to. A
+  press from any other browser still signs up or in, leaves the demo as it was, and the account page says to finish
+  in the browser they chatted in. The page and the email say so up front (the email's line goes on every link sent
+  from a keeping browser, member or not, so it says nothing about who has an account).
+- **The move finished later (#1005 round 3).** A press elsewhere that MADE the account records that account on the
+  keep (`keep_later`, the demo's 14 days). A later sign-in to exactly that account, from the browser whose demo
+  cookie is that visitor's, does the move with the same markings and erases the demo. Never into an account the keep
+  didn't make; a sign-in to any other account moves nothing.
+- **Moved rows never read as the owner's words.** `said_by = inferred`, no claimed salience, `meta.movedFrom = "demo"`.
+  `source` is kept as the demo's writer set it.
+- **An erase that fails after the copy** still reads "moved": the visitor's last message is dated to 0, so the next
+  sweep finishes the erase.
+- **A crash between the copy and the erase** leaves the memories in both: the account has them, and the demo is
+  swept at 14 days as any.
