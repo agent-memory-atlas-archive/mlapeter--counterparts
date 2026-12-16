@@ -25,7 +25,7 @@ import { join } from "node:path";
 import { CLAUDE_AI_HOST, DESKTOP_HOST } from "../src/adapters/hosts.js";
 import { openServer, toolDefinitions } from "../src/adapters/mcp/index.js";
 import type { McpServer } from "../src/adapters/mcp/index.js";
-import { LEVEL_HINT } from "../src/adapters/mcp/server-args.js";
+import { LEVEL_HINT, NOW_LEVEL_HINT, normalizeFeelings, WriteNotes } from "../src/adapters/mcp/server-args.js";
 import { serveHttp } from "../src/adapters/remote/http.js";
 import { recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
@@ -310,7 +310,7 @@ describe("MW1a: the night's doors and the readers", () => {
     expect(b?.strength).toBeCloseTo(levelStrength("strong", b!.core, "proud"), 5);
   });
 
-  test("a dream's feeling-now takes a level, still capped at the memory's peak; one left ordinary softens it (latest wins)", () => {
+  test("a dream's feeling-now takes a level, still capped at the memory's peak; an explicit lower level softens it (latest wins)", () => {
     const { c, id } = felt();
     const begun = c.dreams.begin({ session: "d1" });
     if (!begun.ok) throw new Error(begun.reason);
@@ -336,6 +336,90 @@ describe("MW1a: the night's doors and the readers", () => {
     expect(c.store.feelingsFor(old)).toEqual([]);
     const out = settle(c.store, { holds: newer, over: old, how: "changed", actor: "session" });
     expect(out.ok && out.note).toContain(`feeling-now on ${old}`);
+  });
+});
+
+describe("MW1a review: a later feeling with no strength changes nothing; a dream cannot raise a softened memory", () => {
+  function felt(): { c: Counterpart; id: string } {
+    const c = Counterpart.open({ dir, identity: { name: "Mike" }, now: clock });
+    closers.push(() => c.close());
+    const day = c.store.livedDay();
+    const id = c.store.put({ type: "memory", kind: "self", body: "The review that called my plan careless stung.", salience: { relevance: 0.7, emotional: 0.8, predictive: 0.5 }, physics: { birthDay: day, lastUsedDay: day } });
+    c.store.addFeelings(id, [{ whose: "self", core: "sad", emotion: "hurt", strength: 0.8 }]);
+    return { c, id };
+  }
+  function dream(c: Counterpart, change: Record<string, unknown>, session: string): void {
+    const begun = c.dreams.begin({ session });
+    if (!begun.ok) throw new Error(begun.reason);
+    const out = c.dreams.propose({ dream: begun.bundle.dream, session, changes: [{ action: "feeling-now", ...change } as never] });
+    if (!out.ok) throw new Error(out.reason);
+    expect(out.results[0]).toMatchObject({ ok: true });
+  }
+
+  test("softened by a reflection to 0.2, a dream at 0.9 is capped at 0.2: still not strongly felt", () => {
+    const { c, id } = felt();
+    const begun = c.reflections.begin({ session: "r1" });
+    if (!begun.ok) throw new Error(begun.reason);
+    const done = c.reflections.finish({ reflection: begun.bundle.reflection, session: "r1", entry: "It was fair.", cites: [id], feelings: [{ id, core: "calm", emotion: "peaceful", strength: 0.2, carried_by: "they apologised" }] as never });
+    if (!done.ok) throw new Error(done.reason);
+    expect(emotionalIntensity(c.store.physicsOf(id))).toBeCloseTo(0.2, 5);
+    dateN += 1;
+    dream(c, { id, core: "sad", emotion: "hurt", strength: 0.9, carried_by: "the sting again" }, "d1");
+    const dreamt = c.store.feelingsFor(id).find((f) => f.source === "dream");
+    expect(dreamt?.strength).toBeCloseTo(0.2, 5);
+    expect(emotionalIntensity(c.store.physicsOf(id))).toBeCloseTo(0.2, 5);
+    expect(stronglyFelt(c.store, id, true)).toBe(false);
+  });
+
+  test("an unweighed feeling-now (awake) on a strong memory leaves its intensity and strongly felt as they were, and says so", async () => {
+    const s = server();
+    const id = (await remember(s, { kind: "self", about: "me", text: "Being trusted with the first night mattered to me more than I said.", feelings: ["self: moved (strong) — being trusted"] }))["id"] as string;
+    const store = s.counterpart.store;
+    const before = emotionalIntensity(store.physicsOf(id));
+    await s.call("recall", { session: SESSION, ids: [id] });
+    const now = payload(await s.call("remember", { session: SESSION, feelingsNow: [`${id}: grateful — still`] }));
+    const out = now["feelingsNow"] as { recorded: number; levelHint?: string };
+    expect(out.recorded).toBe(1);
+    expect(out.levelHint).toBe(NOW_LEVEL_HINT);
+    expect(emotionalIntensity(store.physicsOf(id))).toBeCloseTo(before, 5);
+    expect(stronglyFelt(store, id, true)).toBe(true);
+  });
+
+  test("an explicit lower level still lowers it, at the awake door and in a dream; an unweighed dream changes nothing", async () => {
+    const s = server();
+    const id = (await remember(s, { kind: "self", about: "me", text: "The first stranger's letter about using it moved me.", feelings: ["self: moved (strong) — a stranger"] }))["id"] as string;
+    const store = s.counterpart.store;
+    await s.call("recall", { session: SESSION, ids: [id] });
+    const now = payload(await s.call("remember", { session: SESSION, feelingsNow: [`${id}: calm (faint) — it is ordinary now`] }));
+    expect((now["feelingsNow"] as { levelHint?: string }).levelHint).toBeUndefined();
+    const lowered = emotionalIntensity(store.physicsOf(id));
+    expect(lowered).toBeCloseTo(levelStrength("faint", "calm", "calm"), 5);
+    expect(stronglyFelt(store, id, true)).toBe(false);
+    s.counterpart.close();
+    closers.splice(0);
+    const c = Counterpart.open({ dir, identity: { name: "Mike" }, now: clock });
+    closers.push(() => c.close());
+    dateN += 1;
+    dream(c, { id, core: "warm", emotion: "moved", carried_by: "the letter again" }, "d2");
+    expect(emotionalIntensity(c.store.physicsOf(id))).toBeCloseTo(lowered, 5);
+  });
+
+  test("only level words lead a feeling; a bare number past 1 and a phrase with a number are not strengths", async () => {
+    const read = async (x: string): Promise<Record<string, unknown>[] | undefined> => normalizeFeelings([x], { today: "2026-12-15" }, new WriteNotes(), "feelings");
+    for (const x of ["self: high alert — the deploy", "self: light relief — it passed"]) {
+      const [f] = (await read(x)) ?? [{}];
+      expect(f?.["level"]).toBeUndefined();
+      expect(f?.["strength"]).toBeUndefined();
+    }
+    const [strong] = (await read("self: strong relief — it passed")) ?? [];
+    expect(strong).toMatchObject({ emotion: "relief", level: "strong" });
+    const [eight] = (await read("self: moved 8 — x")) ?? [];
+    expect(eight).toMatchObject({ emotion: "moved" });
+    expect(eight?.["strength"]).toBeUndefined();
+    const [tenth] = (await read("self: moved 8/10 — x")) ?? [];
+    expect(tenth?.["strength"]).toBeCloseTo(0.8, 5);
+    const cloud = await read("self: on cloud 9 (happy) — shipped");
+    expect(cloud?.[0]).toMatchObject({ emotion: "on cloud 9", core: "happy" });
   });
 });
 

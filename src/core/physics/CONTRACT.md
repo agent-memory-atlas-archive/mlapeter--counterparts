@@ -728,7 +728,9 @@ S(v)        = S_FEELING + |v| × (S_FEELING_NEGATIVE − S_FEELING)   for v < 0
   (`stronglyFelt`, the recognition door's too) reads the same latest recording while the door
   to later feelings is open. With the door closed, and for the lived peak, the rule above
   stands. A level said in words sets a feeling's strength around its word's default
-  (`store/feelings.ts#levelStrength`; strong at least 0.7, so it clears both bars).
+  (`store/feelings.ts#levelStrength`; strong at least 0.7, so it clears both bars). A later
+  feeling with no strength and no level is stored at the memory's current I (a missing
+  strength is not a softening), and a dream's feeling-now is capped at the current I.
 - **Slope follows the same number.** "How long a memory lasts follows the strongest
   feeling on it." It changes decay on EXISTING stores — every row with an `emotional`
   score or a recorded feeling. *(It was modest, ×1.45 at I = 0.9, under `EMO_SLOPE`; since

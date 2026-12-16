@@ -1362,6 +1362,10 @@ export function parseFeelingString(s: string): Record<string, unknown> | null {
 export const LEVEL_HINT =
   'Every feeling here was kept at its ordinary strength. When one was more or less than ordinary, name its level: "self: moved (strong) — …" (faint, mild, strong, overwhelming).';
 
+/** MW1 review: what a feeling-now with no strength and no level hears — it changed nothing about the weight. */
+export const NOW_LEVEL_HINT =
+  'A feeling-now with no level keeps the memory as strongly held as it was. When it sits more or less strongly now, name a level: "<id>: calm (mild) — …" (faint, mild, strong, overwhelming).';
+
 /** A feeling sent with no strength and no level (`ordinary` said out loud is a level): the word's ordinary strength stands in, unweighed. */
 export function atOrdinary(f: Pick<FeelingInput, "strength" | "level">): boolean {
   return f.strength === undefined && f.level === undefined;
@@ -1376,8 +1380,12 @@ export function allAtDefault(outcomes: readonly Record<string, unknown>[]): bool
 /** A FEELING LABEL before a colon that names no one ("Note: happy", "Feeling: proud"): dropped, the feeling read. */
 const FEELING_LABELS: ReadonlySet<string> = new Set(["note", "feeling", "feelings", "emotion", "emotions", "mood", "felt"]);
 
-/** A strength said as a number: `0.8`, `.8`, `8/10`, `80%`, `8` (a score out of 10 or 100 is read as one by `readRanged`). */
-const STRENGTH_NUMBER = /^(?:\d{1,3}(?:\.\d+)?%?|\.\d+|\d{1,2}(?:\.\d+)?\s*\/\s*10)$/u;
+/**
+ * A strength said as a number: `0.8`, `.8`, `1`, `80%`, `8/10`. A bare number
+ * past 1 (`8`) is not one (MW1 review): a score out of 10 is read only when it
+ * says so.
+ */
+const STRENGTH_NUMBER = /^(?:0(?:\.\d+)?|1(?:\.0+)?|\.\d+|\d{1,3}%|\d{1,2}(?:\.\d+)?\s*\/\s*10)$/u;
 
 /** A strength number as `readRanged` takes it: `8/10` → 0.8, `80%` → 80. */
 function strengthOf(text: string): number | null {
@@ -1446,10 +1454,11 @@ function takeMarks(text: string): { word: string; rest: string; marks: FeelingMa
       rest = rest.replace(/^(?:[—–:;,]|-\s)\s*/u, "");
     }
   }
-  // A number after the word, no parentheses: `moved 0.8 — …` (it used to be read as part of the word, and the feeling dropped).
-  const num = /^([\s\S]*?[A-Za-z'][^\d]*?)\s+(\d{1,3}(?:\.\d+)?%?|\.\d+|\d{1,2}(?:\.\d+)?\s*\/\s*10)$/u.exec(word.trim());
-  if (num !== null && marks.strength === undefined && strengthOf(num[2] as string) !== null) {
-    marks.strength = strengthOf(num[2] as string) as number;
+  // A number after ONE word, no parentheses: `moved 0.8 — …` (it used to be read as part of the word, and the
+  // feeling dropped). A bare number past 1 (`moved 8`) is set aside, not read; a phrase (`on cloud 9`) is left whole.
+  const num = /^([A-Za-z'-]+)\s+(\d+(?:\.\d+)?%?|\.\d+|\d{1,2}(?:\.\d+)?\s*\/\s*10)$/u.exec(word.trim());
+  if (num !== null && marks.strength === undefined) {
+    if (STRENGTH_NUMBER.test(num[2] as string) && strengthOf(num[2] as string) !== null) marks.strength = strengthOf(num[2] as string) as number;
     word = num[1] as string;
   }
   return { word, rest, marks };
@@ -1774,8 +1783,10 @@ function readLevel(f: Record<string, unknown>, at: string, notes: WriteNotes): v
     word = lead.word;
     level = lead.level;
   } else {
+    // Only a level word as asked for (MW1 review): "high alert" and "light relief" are their own words.
     const first = /^([A-Za-z]+)\s+(\S[\s\S]*)$/u.exec(emotion);
-    const lv = first === null ? undefined : readLevelWord(first[1] as string);
+    const named = first === null ? "" : (first[1] as string).toLowerCase();
+    const lv = (FEELING_LEVELS as readonly string[]).includes(named) ? (named as FeelingLevel) : undefined;
     if (first !== null && lv !== undefined && placeable(first[2] as string)) {
       word = first[2] as string;
       level = lv;

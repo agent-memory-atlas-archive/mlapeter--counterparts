@@ -2766,3 +2766,11 @@ word this can place, and never takes apart a phrase on the wheel. The level ride
 every word's "strong" passes the fast lane and recall's affect flag; mild and faint never pass either). A number always wins over a level. Bytes:
 claude.ai's list fell 11 B (30,831) because session_end's entry feelings there point at remember's; Claude Code's and
 Desktop's lists grew 202 B (both feelings fields and feelingsNow); the Stop ask grew 67 characters (pin 970).
+Review round: claude.ai spent the 11 B back on a literal "(strong)" there and "(mild)" on feelingsNow (30,839 B). A
+bare number past 1 is no strength (`moved 8` is set aside; `8/10` and `80%` say what they are), the trailing number
+is read after one word only (`on cloud 9` stays a phrase), and only the five level words lead a feeling ("high
+alert", "light relief" are their own words). At the three later doors (feelingsNow, a reflection's, a dream's) a
+feeling with no strength and no level is stored at the memory's intensity now, not the word's default: since the
+latest recording sets the weight, a default would lower it unasked. A dream's feeling-now is capped at that current
+intensity too, so a dream cannot raise a memory a later feeling softened. feelingsNow says `levelHint` when every
+feeling-now in a call was unweighed.

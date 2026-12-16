@@ -379,7 +379,7 @@ const FEELINGS_PROPERTY = {
 const FEELINGS_NOW_PROPERTY = {
   type: "array",
   items: { type: "string" },
-  description: "When a memory shown here feels different now: \"<id>: word (level) — what changed\".",
+  description: "When a memory shown here feels different now: \"<id>: word (mild) — what changed\".",
 } as const;
 
 /**
@@ -2205,7 +2205,7 @@ export const CLAUDE_AI_TRIM: Readonly<Partial<Record<ToolName, ClaudeAiTrim>>> =
       memories: "One idea each; `[]` only when nothing happened since you last wrote.",
       "memories[].about": CLAUDE_AI_ABOUT_TEXT,
       // MW1 (2026-12-15): remember's feelings words, said once on this list; the level ask paid for here.
-      "memories[].feelings": 'As remember\'s feelings: "self: relieved — what carried it", a level when more or less than ordinary.',
+      "memories[].feelings": 'As remember\'s feelings: "self: relieved (strong) — what carried it", a level when more or less than ordinary.',
       handoff: 'Optional, not a memory: where open work stands and what the next conversation should pick up ("next: X (waiting on Y)"). "" retires it.',
     },
   },

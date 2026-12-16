@@ -351,6 +351,7 @@ import {
   meaningPlacer,
   normalizeMemoryFields,
   LEVEL_HINT,
+  NOW_LEVEL_HINT,
   atOrdinary,
   noneEndedEcho,
   noneEndsOf,
@@ -2286,7 +2287,9 @@ export class McpServer {
       if (!done.ok) return { recorded: 0, reason: done.reason };
       const recorded = done.feelings.filter((f) => f.ok && f.reason === "recorded-later").length;
       this.emit("mcp.remember.feelingsNow", undefined, { sent: list.length, recorded });
-      return { recorded, results: done.feelings };
+      // MW1: every one sent without a strength or a level kept the memory as strongly held as it was — said.
+      const unweighed = recorded > 0 && items.every((f) => typeof f["strength"] !== "number" && f["level"] === undefined);
+      return { recorded, results: done.feelings, ...(unweighed ? { levelHint: NOW_LEVEL_HINT } : {}) };
     } catch (err) {
       return { recorded: 0, reason: "threw", detail: String((err as Error).message ?? err) };
     }

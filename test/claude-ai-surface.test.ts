@@ -501,9 +501,9 @@ describe("4. the tool words for chat", () => {
     // 31,591 B on 2026-12-15 (FR2 part A: session_end's rated item `lineEnough`, "the line alone was enough"),
     // 30,842 B on 2026-12-15 (DIR3: the "Do NOT" lines said as shorter facts, remember's reading sentence softer; review: delete_memory's say-back kept).
     // 30,831 B on 2026-12-15 (MW1: remember's feelings ask for a level, feelingsNow shows one; session_end's entry
-    // feelings point at remember's, which paid for it).
+    // feelings point at remember's, which paid for it); 30,839 B on 2026-12-15 (MW1 review: "(strong)" there, "(mild)" on feelingsNow).
     // A ceiling at the size, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_831);
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_839);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));
