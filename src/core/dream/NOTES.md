@@ -1601,3 +1601,29 @@ longest once on. Intake, not retention.
   match work prompts, opened ~1% of the time).
 
 Test: `test/look-back.test.ts`.
+
+## The re-weigh (MW1b, 2026-12-16)
+
+`reweigh.ts`; the brief is COORDINATOR's MW1b, after MW1a (#1008). A one-time offer: core-eligible me/us memories
+learned 2026-10-01..2026-12-15 whose every feeling sits at its word's default, a few a night, for a feeling-now.
+
+- **The window is calendar dates, not lived days.** The owner's days 10-85 are exactly those dates; on his store
+  copy both select the same 119 rows. A hosted store's lived days are its own, so a day range would be wrong there.
+- **The set on the owner's copy (12-16):** 545 eligible non-core rows born days 10-85; 368 have no feeling at all
+  (nothing to re-weigh: not offered), 58 carry a strength of their own, 119 sit only at defaults. 13 of the 119 came
+  back spaced (the fast lane's gap). At 12 a night the set runs out in about 10 nights.
+- **Cap 12** (`DREAM_TUNABLES.REWEIGH_PER_NIGHT`, 0 = off; `--set dream.REWEIGH_PER_NIGHT=…` reaches it): the core
+  takes 3 a night anyway; a dozen old lines is still a reading, not a form; the lines cost ~1.6k characters.
+- **Outside the room.** On the copy the night's fit was identical with and without the offer (whole 1, lined 143,
+  ids 178, notShown 366); only the part count went 3 → 4, the offer pushing part 1 over by its 1.6k.
+- **Feelings counted apart**, one per offered id per reflection, so a night's own five are never eaten.
+- **"Offered" means a finished reflection offered it.** A begun one left behind (a relaunch) does not use the offer
+  up: nothing was answered. Read across every reflection row (`limit` 100k), not a rotation window.
+- **Copy run, 3 nights, opus in the seat** (harness model seat, `--setting-sources project,local`,
+  `--strict-mcp-config`; ~$1 a night): 36 offered, 12 felt, 24 passed. The writer always sent numbers, never a
+  level word. Lowered 7, raised 4, same 1; strengths 0.15-0.6, three at 0.6. Me/us rows at I ≥ 0.6: 26 → 28;
+  identity 23 → 25, one of them a re-weighed row (fast lane, crossed at the second morning, not the first:
+  consolidation's budgeted cursor reached it a cycle later). `CORE_MAX_PER_SLEEP` never bound (0-1 would cross a
+  night). No offered row changed band but one (semantic → episodic, a lowered one).
+- Human-memory check: reconsolidation is retrieval plus what is known now, and the writer mostly softened old
+  defaults rather than inflating them. That is the honest direction for "there was a feeling, no one said how much".
