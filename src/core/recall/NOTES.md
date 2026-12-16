@@ -2464,3 +2464,20 @@ writer; no score claimed. All facts-path only (`readTimeAsk` has one caller).
   (3 of the 7 C changes are ranges, beyond the review's "month"; kept, since none lost the gold).
 - **Doors.** Tests through MCP `recall` in `test/recall-om27a.test.ts`; four fail on master for what they check, the
   guards pass on both.
+
+## 2026-12-15 — HB1: owner rulings are not habituated (Mike's ruling, board #183 item 2 option a)
+
+`habituation.ts`, `tunables.ts#HABITUATION_EXEMPT_RULINGS` (default on). The read is in `docs/CHECK-AFTER.md`, "HB1".
+
+- **The marker is LT3-P's, reused.** `owner-preference.ts#aboutOwnerPreference`: about the owner or us, and `said_by` not
+  `self` or `inferred`. Not the wide `ownerPreference` (LT3-D's), and not a new test. An owner-said note with no `about`,
+  and anything the counterpart wrote or inferred, is still habituated.
+- **Applied where the ids are read.** `habituatedIds` (the gate's lift and the belief slot's rest) filters through
+  `habituatedFrom`'s new `exempt` predicate, one `store.row` read per memory that would be habituated. The rating rows
+  and the box-3 note keep counting every memory, so flipping the switch needs no rebuild and the exemption never has
+  to be undone. A row that can't be read is not exempt (the old behaviour).
+- **Overlap with LT3-P (read due 12-22).** Same predicate, same memories. LT3-P's old/new arms differ in how a cued
+  preference is SHOWN; this changes whether a preference rated 0 fades, in both arms alike, so it moves LT3-P's "old"
+  baseline (a preference that used to fade after two 0s now keeps showing as a title). Read LT3-P's table with it.
+- `habituationExempted` counts the ones held out (would be habituated but for the switch); the doctor's Feedback loop
+  line says it ("N owner rulings exempt"), for HB1's CHECK-AFTER read.

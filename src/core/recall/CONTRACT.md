@@ -198,7 +198,8 @@ reply actually used reconsolidates, where in humans every retrieval does.
   by `HABITUATION_BAR_LIFT` (×1.5), after the floor, in both tiers, until those ratings age
   out or a later rating of 2 or more clears them (`habituation.ts`). A penalty on its
   chance to show, never on its strength; never a veto; quiet pointers and deliberate
-  questions untouched. The count is read from a derived note in box 3, rebuilt from the
+  questions untouched; an owner ruling (`aboutOwnerPreference`, LT3-P's marker) is never
+  habituated while `HABITUATION_EXEMPT_RULINGS` is on (HB1, 2026-12-15). The count is read from a derived note in box 3, rebuilt from the
   `recall.rated` rows whenever it is behind them. The rating row now also records what its
   call credited and linked.
 - **An unsettled pair competes** (2026-10-24, E3, an experiment; `UNSETTLED_COMPETES`). When
