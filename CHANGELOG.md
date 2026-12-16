@@ -97,6 +97,10 @@ Feelings carry a strength again (faint, mild, strong, overwhelming), and the lat
   and nothing before it shows its best few from just after it, saying so. An event dated to a month or a
   range anchors the whole of it. A chapter title that runs to a paragraph keeps its first clause as the
   title, and the rest moves to the chapter's text.
+- **No more "See also:" lines brought along by a named id.** Since 0.3.41 a memory shown in a turn
+  whose text named another memory's id brought that one along as a "See also:" footnote, as an
+  experiment. Rated over two weeks, those lines helped less than the ordinary footnotes, so the
+  experiment is off; the memory naming the id still shows, and opening it reaches the other one.
 
 ## 0.4.8 — 2026-12-10
 
