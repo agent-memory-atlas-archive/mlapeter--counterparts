@@ -21,6 +21,7 @@ import { recordSession } from "../src/adapters/sessions.js";
 import { Counterpart } from "../src/core/counterpart.js";
 import { DREAM_TUNABLES, REFLECT_TUNABLES } from "../src/core/dream/index.js";
 import { DREAM_MARK } from "../src/core/dream/mark.js";
+import { emotionalIntensity } from "../src/core/physics/index.js";
 import { CARRIED_BY_MAX_CHARS, OTHER_WORD_MAX_CHARS, checkFeelings, repairEmotion } from "../src/core/store/index.js";
 import type { PutInput } from "../src/core/store/index.js";
 
@@ -179,9 +180,14 @@ describe("dream feeling-now: repaired, reasons surfaced, never doubled", () => {
     expect(dreamt[0]?.carried_by).toContain("the guard has held every time since the first test");
   });
 
-  test("a feeling-now with no strength gets a session's default (the word's, capped below the fast lane), not 0 (review of #301, m2)", () => {
+  // MW1 review (2026-12-15): no strength is not a softening. Before, the word's default (capped below the fast
+  // lane, review of #301, m2); since the latest recording sets the weight, it is held as strongly as it is now — not 0.
+  test("a feeling-now with no strength is held as strongly as the memory is now, never 0 and never lower", () => {
     const c = brain();
     const m = lived(c);
+    const held = (x: string): number => emotionalIntensity(c.store.physicsOf(x));
+    const guardNow = held(m.guard);
+    const aNow = held(m.a);
     const id = dreamOpen(c);
     const out = c.dreams.propose({
       dream: id,
@@ -193,9 +199,10 @@ describe("dream feeling-now: repaired, reasons surfaced, never doubled", () => {
     });
     if (!out.ok) throw new Error(out.reason);
     const dreamt = (id2: string) => c.store.feelingsFor(id2).filter((f) => f.source === "dream")[0];
-    expect(dreamt(m.guard)?.strength).toBe(0.35);
-    // Terrified's 0.9 is capped at 0.55, then at the memory's own peak, as any feeling-now is.
-    expect(dreamt(m.a)?.strength).toBeLessThanOrEqual(0.55);
+    expect(guardNow).toBeGreaterThan(0);
+    expect(dreamt(m.guard)?.strength).toBeCloseTo(guardNow, 5);
+    expect(dreamt(m.a)?.strength).toBeCloseTo(aNow, 5);
+    expect(held(m.guard)).toBeCloseTo(guardNow, 5);
   });
 
   test("a feeling that still will not store names its reason; it writes nothing, and a resend of one that landed is not doubled", () => {
@@ -303,7 +310,7 @@ describe("dream: refusals that protected nothing on the keep list became notes",
     const prompt = c.dreams.launchPrompt({ session: SESSION });
     expect(prompt).toContain("Usually far fewer than the ceilings");
     expect(prompt).toContain("none is fine");
-    expect(prompt).toContain("feeling-now {id, core: happy|warm|calm|curious|sad|uneasy|angry, emotion, strength, carried_by}");
+    expect(prompt).toContain("feeling-now {id, core: happy|warm|calm|curious|sad|uneasy|angry, emotion, strength (0-1; left out, it stays as strongly held as it is: give one when it is more or less), carried_by}");
     expect(prompt).toContain("`emotion` is ONE word");
     expect(prompt).not.toContain("at most");
     // The night eval of #822: with the change items typed by `action` alone, a dream sent slot's pair as
@@ -473,11 +480,11 @@ describe("reflect: a second finish supplies what the first did not write", () =>
       feelings: [
         { id: s.open, core: "happy", emotion: "grateful: he said thank you and meant it", strength: 0.6 },
         { id: s.open, core: "happy", emotion: "furious", strength: 0.6 },
-        // No strength: the word's default, as at the session doors — not 0 (review of #301, m2).
+        // No strength: held as strongly as it is now (MW1 review) — here the 0.6 just recorded; never 0.
         { id: s.open, core: "calm", emotion: "relieved" },
       ],
     });
-    expect(c.store.feelingsFor(s.open).find((x) => x.emotion === "relieved")?.strength).toBe(0.35);
+    expect(c.store.feelingsFor(s.open).find((x) => x.emotion === "relieved")?.strength).toBeCloseTo(0.6, 5);
     if (!done.ok) throw new Error(String(done.reason));
     expect(done.outcome.feelings[0]).toMatchObject({ ok: true, reason: "recorded-later" });
     expect(done.outcome.feelings[0]?.note).toContain('"grateful" was kept as the emotion');

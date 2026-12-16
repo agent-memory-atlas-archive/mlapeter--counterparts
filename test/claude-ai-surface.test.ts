@@ -256,7 +256,8 @@ const REVIEWED: Record<string, unknown> = {
   "remember": {
     "claims": [],
     "fields": {
-      "about": "d8ed8f5286"
+      "about": "d8ed8f5286",
+      "feelings": "f6b643fe61"
     },
     "drop": {
       "remove": "1c43aa196c"
@@ -294,6 +295,7 @@ const REVIEWED: Record<string, unknown> = {
       "session": "b2fd9d725b",
       "memories": "d0ac7ac880",
       "memories[].about": "9bb6cfb6c8",
+      "memories[].feelings": "f6b643fe61",
       "handoff": "9d000a4c5d"
     },
     "drop": {}
@@ -457,7 +459,8 @@ describe("4. the tool words for chat", () => {
       expect(field(tool, `${at}eventDate`)).not.toContain("refused");
       expect(field(tool, `${at}unresolved`)).toContain("true only when something is blocked on it");
       expect(field(tool, `${at}unresolved`)).toContain("Never curiosity");
-      expect(field(tool, `${at}feelings`)).toContain("One feeling word");
+      // MW1 (2026-12-15): the level, asked for when the feeling was more or less than ordinary.
+      expect(field(tool, `${at}feelings`)).toContain("more or less than ordinary");
       expect(field(tool, `${at}about`)).toContain("Mark anything personal owner or us");
     }
     expect(field("remember", "feelingsNow")).toContain("feels different now");
@@ -497,8 +500,10 @@ describe("4. the tool words for chat", () => {
     // 31,490 B on 2026-12-10 (DEL1: delete_memory's `now`, "remove it now"),
     // 31,591 B on 2026-12-15 (FR2 part A: session_end's rated item `lineEnough`, "the line alone was enough"),
     // 30,842 B on 2026-12-15 (DIR3: the "Do NOT" lines said as shorter facts, remember's reading sentence softer; review: delete_memory's say-back kept).
+    // 30,831 B on 2026-12-15 (MW1: remember's feelings ask for a level, feelingsNow shows one; session_end's entry
+    // feelings point at remember's, which paid for it); 30,839 B on 2026-12-15 (MW1 review: "(strong)" there, "(mild)" on feelingsNow).
     // A ceiling at the size, so the words do not quietly grow back.
-    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_842);
+    expect(Buffer.byteLength(JSON.stringify({ tools: defs }), "utf8")).toBeLessThanOrEqual(30_839);
     // Every other host's list keeps what is claude.ai's alone to lose: remember's `remove`, the tagging child.
     for (const host of [false, DESKTOP_HOST] as const) {
       const json = JSON.stringify(toolDefinitions(host));

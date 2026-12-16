@@ -37,6 +37,7 @@ FROM events WHERE name = 'recall.decision' GROUP BY build ORDER BY MIN(seq);
 
 | Experiment | Started | Check | Section / source |
 |---|---|---|---|
+| Feeling levels (MW1a): feelings take a level (`"self: moved (strong) — …"`, faint/mild/strong/overwhelming) or a number, the asks name it, a write with every feeling at default hears a hint; a later recording alone sets a memory's intensity and "strongly felt"; thresholds unchanged (0.6 fast lane, 0.7 affect) | 2026-12-15 (#1008) | a week after install: share of session feelings at strength ≥ 0.6 against days 0-9's 28% (days 10-52: 2%); share of writes with a level or number; fast-lane eligibles and promotions; `levelHint` count. Over ~50% strong: writers over-claim, tighten the ask or the floor; still ~2%: the ask isn't heard | [below](#feeling-levels-mw1a) |
 | The transcript refresh unstuck (WK3 / W1): the spans source lists without making turns, so the worker's 3 s budget reaches the reads; `runner.transcripts` and `runner.vacuum` now in the process log, `compactionTail` on `coverage.owed` | next release after 0.4.8 (#1009) | ~2 lived days after install | §"The transcript refresh unstuck (WK3)" |
 | Query-focused excerpt (QX1, variant B): a facts-mode excerpt keeps the head's first sentence and adds the window the question's rarer words reach past 300, " … " between; it moves only on a term the head lacks of at least half the heaviest weight | 2026-12-01 (#900) | 2026-12-09: sample facts answers from Mike's live use, count moved excerpts, check moved ones kept the date / main fact **Read 12-09:** keep for memories, knobs unchanged: 75 of 299 long memory results moved (25%); of 34 moved ones with a date or number in the skipped part, 2 lost what was asked, 5 a minor detail, 27 nothing. **Open:** journal entries moved 63 of 109 (58%), which fails the "minority" bar, and their loss was not assessed; look at journals separately | [below](#query-focused-excerpt-qx1-variant-b) |
 | Time windows (TW1): "as of"/"as at" a date takes in every day up to it; a past window shows up to 3 earlier matches under "outside the window, from before it"; open-start windows never fold up to a later version | 2026-12-02 (#904) | 2026-12-10: sample time-phrased facts answers from Mike's live use; count before-blocks shown and whether they helped or crowded; check "as of" answers chose the right version | [below](#time-windows-tw1) |
@@ -4376,3 +4377,31 @@ Also changed after this row opened (OM27-A, #1004, 2026-12-15): a yearless day o
 the coming one when nearer ("starting January 20" asked in December), and a stated past window with nothing inside or
 before it shows its best few after it (`time: "after"`, not `"early"`). Read `"after"` rows the same way: did the
 answer say nothing was from the time asked?
+
+## Feeling levels (MW1a)
+
+**What:** the MW1 investigation (2026-12-15) found feelings never stopped but their strength did: writers left it out
+once it was optional (0.3.10), and the 0.4.0 string form could not carry it. Only 2% of session feelings reached 0.6
+on days 10-52, against 28% on days 0-9, so the core's fast lane, the recall affect flag and the steep curve starved.
+MW1a asks for a level in the string form and reads it at every write door (remember, session_end and write-up parts,
+feelingsNow, a reflection's and a dream's feeling), and makes the latest later recording alone set a memory's
+intensity (`physics.emotionalIntensity`, `sleep/consolidate.ts#stronglyFelt`). Thresholds are unchanged.
+
+**Look at, a week after install** (read-only on the store; split by build):
+
+```sql
+-- share of session feelings at the fast lane's strength, by build day
+SELECT COUNT(*) AS feelings, ROUND(100.0 * SUM(strength >= 0.6) / COUNT(*), 1) AS pct_strong,
+       ROUND(100.0 * SUM(strength >= 0.7) / COUNT(*), 1) AS pct_affect
+FROM feelings WHERE source = 'session' AND created_at >= :installed_ms;
+```
+
+Also: new fast-lane promotions (`core_events` lane `fast`), and how often a write came back with `levelHint`.
+
+**What would change it:** strong-share near the 28% baseline: keep. Above ~50%: writers over-claim "strong"; tighten
+the ask's words or raise the relative floor. Still near 2%: the ask isn't heard; move it nearer the moment (the
+result hint first). MW1b (the one-time capped re-weigh of days 10-85) waits on this read.
+
+**Revert:** the level reading is additive (strings without a level read as before). Latest-wins is one line in
+`physics.emotionalIntensity` (`feelingLater`) and one in `stronglyFelt`.
+
